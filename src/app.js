@@ -161,15 +161,12 @@ async function refreshMail() {
 
 /* ---------- right-hand page ---------- */
 function goalRow(g) {
-  const linked = S.tasks.filter(t => t.goal === g.id), done = linked.filter(t => t.done).length;
-  const pct = g.target ? g.saved / g.target : linked.length ? done / linked.length : 0;
+  const linked = S.tasks.filter(t => t.goal === g.id), habit = kindOf(g) === 'habit', pct = goalPart(g);
   if (editGoal === g.id) {
     const close = () => { editGoal = null; save(); render(); };
-    const num = f => e => { g[f] = Math.max(0, parseFloat(e.target.value) || 0); save(); };
     return h('div', { className: 'edit' },
       h('input', { value: g.name, maxLength: 120, 'aria-label': 'Goal', oninput: e => { g.name = e.target.value.trim() || g.name; save(); }, onkeydown: e => e.key === 'Enter' && close() }),
-      h('label', {}, '£ now', h('input', { type: 'number', min: 0, value: g.saved || '', placeholder: '0', oninput: num('saved') })),
-      h('label', {}, '£ goal', h('input', { type: 'number', min: 0, value: g.target || '', placeholder: 'Leave empty if not about money', oninput: num('target') })),
+      ...goalFields(g),
       h('label', {}, 'For', select(g.area || '', [['', 'All of my life'], ...areas().map(a => [a, a])], v => { g.area = v; save(); })),
       h('div', { className: 'row' }, h('button', { className: 'btn', onclick: close }, 'Done'),
         h('button', { className: 'plain', onclick: () => { S.goals = S.goals.filter(x => x !== g); linked.forEach(t => t.goal = ''); close(); } }, 'Delete goal')));
@@ -179,8 +176,8 @@ function goalRow(g) {
   const next = linked.find(t => !t.done);
   return h('div', { className: 'goal' },
     h('div', { className: 'row' }, h('button', { className: 'name', title: 'Click to edit', onclick: () => { editGoal = g.id; render(); $('#view .edit input').focus(); } }, g.name),
-      h('span', { className: 'num' }, g.target ? `${gbp(g.saved)} of ${gbp(g.target)}` : linked.length ? `${done} of ${linked.length} done` : '')),
-    svg, h('p', {}, next ? 'Next step: ' + next.text : linked.length ? 'Every step ticked off. Add the next one.' : 'No steps yet. Add one below.'),
+      h('span', { className: 'num' }, goalSays(g).join(''))),
+    habit ? dayTicks(g) : svg, h('p', {}, next ? 'Next step: ' + next.text : linked.length ? 'Every step ticked off. Add the next one.' : 'No steps yet. Add one below.'),
     on('Steps') && h('button', { className: 'plain', onclick: () => openSteps(g) }, 'See my steps'),
     addForm('Add a step towards this', v => addTask(v, { goal: g.id, area: g.area || here() || spare() })));
 }
@@ -190,7 +187,7 @@ function addForm(placeholder, fn) {
 }
 const views = {
   Goals: () => [h('h1', {}, 'Goals'),
-    addForm('Add a goal', v => { if (v.trim()) { S.goals.push({ id: id(), name: v.trim(), target: 0, saved: 0, area: here() }); save(); render(); } }),
+    addForm('Add a goal', v => { if (v.trim()) { const g = { id: id(), name: v.trim(), kind: 'steps', target: 0, saved: 0, area: here() }; S.goals.push(g); editGoal = g.id; save(); render(); } }),
     ...S.goals.filter(inArea).map(goalRow)],
   Overview: overview,
   Email: emailView,
@@ -269,18 +266,16 @@ const short = n => n >= 1e6 ? '£' + +(n / 1e6).toFixed(2) + 'm' : n >= 1e4 ? '�
 const money = s => { const n = parseFloat(String(s).replace(/[£,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 const monthsTo = k => Math.max(1, Math.round((fromKey(k) - fromKey(today)) / 864e5 / 30.44));
 function stairs(steps) { // steps: [{ top, label, fill 0..1 }]
-  const now = steps.findIndex(s => s.fill < 1);
+  const marked = steps.findIndex(s => s.now), now = marked >= 0 ? marked : steps.findIndex(s => s.fill < 1);
   return h('ol', { className: 'stairs' }, steps.map((s, i) => {
     const block = h('div', { className: 'block' }, h('div', { className: 'fill' })), li = h('li', { className: s.fill >= 1 ? 'reached' : i === now ? 'next' : '' },
-      h('span', { className: 'cap' }, i === now && h('em', {}, 'Next step'), h('b', {}, s.top), s.label && h('small', {}, s.label)), block);
+      h('span', { className: 'cap' }, i === now && h('em', {}, s.tag || 'Next step'), h('b', {}, s.top), s.label && h('small', {}, s.label)), block);
     block.style.height = 14 + 62 * (i + 1) / steps.length + '%'; block.firstChild.style.height = Math.max(0, Math.min(1, s.fill)) * 100 + '%';
     return li;
   }));
 }
 function savingsBox(g) {
   const log = g.log ||= [];
-  const set = v => { const n = money(v); if (n > 0) { g.target = n; save(); render(); } };
-  if (!g.target) return h('section', {}, h('h1', {}, 'Is this about money?'), h('p', { className: 'soft' }, 'Add an amount and this page will track your savings towards it.'), addForm('Amount to reach, in pounds', set));
   return h('section', {}, h('h1', {}, 'My savings'),
     addForm(log.length || g.saved ? 'Add an amount I saved, in pounds' : 'How much have I saved so far?', v => {
       const n = money(v); if (!n) return;
@@ -291,7 +286,6 @@ function savingsBox(g) {
     h('p', { className: 'soft' }, 'Taken money out? Type it with a minus, like -50.'));
 }
 function takesBox(g) {
-  if (!g.target) return null;
   const left = Math.max(0, g.target - g.saved), next = milestones(g.target).find(m => m > g.saved), log = g.log || [];
   if (!left) return h('section', {}, h('h1', {}, 'You did it'), h('p', {}, `You have reached ${gbp(g.target)}.`));
   const days = log.length > 1 ? (fromKey(today) - fromKey(log[0].d)) / 864e5 : 0, pace = days >= 28 ? log.slice(1).reduce((a, x) => a + x.n, 0) / (days / 30.44) : 0;
@@ -302,24 +296,16 @@ function takesBox(g) {
     m > 0 && h('p', {}, h('b', {}, gbp(Math.ceil(left / m))), ` a month for ${m >= 24 ? Math.round(m / 12) + ' years' : m + (m === 1 ? ' month' : ' months')}, before any interest or growth`),
     at > 0 && h('p', {}, `At your pace so far, ${gbp(Math.round(pace))} a month, it would take ${at > 1200 ? 'over 100 years' : at >= 24 ? Math.round(at / 12) + ' years' : Math.ceil(at) + ' months'}.`));
 }
-function stepsRequest(g) {
-  const tasks = S.tasks.filter(t => t.goal === g.id);
-  return `Give me the steps to reach my goal: ${g.name}.` + (g.target ? ` I have ${gbp(g.saved)} of ${gbp(g.target)}${g.by ? `, and want to get there by ${fmt(fromKey(g.by), { month: 'long', year: 'numeric' })}` : ''}.` : '') + (tasks.length ? ` Already on my list: ${tasks.map(t => t.text).join('; ')}.` : '');
-}
 function stepsView() {
   const goals = S.goals.filter(inArea), g = goals.find(x => x.id === S.stepsGoal) || goals[0];
   if (!g) return [h('h1', {}, 'Steps'), h('p', { className: 'empty' }, 'Add a goal first and its steps will show here.'), h('div', {}, h('button', { className: 'btn', onclick: () => { S.tab = 'Goals'; save(); render(); } }, 'Add a goal'))];
-  const tasks = S.tasks.filter(t => t.goal === g.id), done = tasks.filter(t => t.done).length, ordered = [...tasks].sort((a, b) => !!b.done - !!a.done);
-  const pct = g.target ? g.saved / g.target * 100 : tasks.length ? done / tasks.length * 100 : 0;
-  let from = 0;
-  const climb = g.target ? milestones(g.target).map(m => { const s = { top: short(m), fill: (g.saved - from) / (m - from) }; from = m; return s; })
-    : ordered.slice(Math.max(0, Math.min(done - 2, ordered.length - 7))).slice(0, 7).map(t => ({ top: '', label: t.text, fill: t.done ? 1 : 0 }));
+  const tasks = goalTasks(g), pct = goalPart(g) * 100, climb = climbOf(g), [bold, rest] = goalSays(g);
   const ask = () => { S.tab = 'AI to do'; addJob(stepsRequest(g), { goal: g.id, area: g.area || here() }); render(); };
   return [
     goals.length > 1 && h('div', { className: 'chips' }, goals.map(x => h('button', { 'aria-pressed': String(x === g), onclick: () => openSteps(x) }, x.name))),
-    h('div', { className: 'row goalhead' }, h('h1', {}, g.name), h('p', {}, g.target ? [h('b', {}, gbp(g.saved)), ` of ${gbp(g.target)}`] : [h('b', {}, String(done)), ` of ${tasks.length} steps`], ` (${pct > 0 && pct < 10 ? pct.toFixed(1) : Math.floor(pct)}%)`)),
+    h('div', { className: 'row goalhead' }, h('h1', {}, g.name), h('p', {}, h('b', {}, bold), rest, kindOf(g) !== 'habit' && bold && ` (${pct > 0 && pct < 10 ? pct.toFixed(1) : Math.floor(pct)}%)`)),
     climb.length ? stairs(climb) : h('p', { className: 'empty' }, 'Add your first step below and the staircase will start to build.'),
-    h('div', { className: 'under' }, savingsBox(g), takesBox(g),
+    h('div', { className: 'under' }, progressBox(g), aheadBox(g),
       h('section', {}, h('h1', {}, 'My steps'), addForm('Add a step', v => addTask(v, { goal: g.id, area: g.area || here() || spare() })),
         h('ul', {}, tasks.length ? [...tasks].sort((a, b) => !!a.done - !!b.done || byDue(a, b)).map(t => taskRow(t, 'steps')) : h('li', { className: 'empty' }, 'What needs to happen first?')),
         on('AI to do') && h('button', { className: 'plain', onclick: ask }, 'Ask Claude for steps'))),

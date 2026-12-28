@@ -22,12 +22,14 @@ function glide(box, way = 1) {
   if (!box || calm.matches) return;
   [...box.children].slice(0, 9).forEach((x, i) => x.animate([{ opacity: 0, transform: `translateX(${36 * way}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, delay: i * 32, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
 }
-const IDEAS = ['Build my savings', 'Grow my business', 'Do well in my studies', 'Get a new job', 'Get fitter'];
+// Ready-made goals, each with the way of measuring that suits it. Everything can be changed on the next page.
+const IDEAS = { 'Get fitter': { kind: 'habit', times: 3 }, 'Do well in my studies': { kind: 'number', unit: '%' }, 'Grow my business': { kind: 'number', unit: 'clients' }, 'Get a new job': { kind: 'steps' }, 'Read more': { kind: 'number', unit: 'books' },
+  'Learn something new': { kind: 'habit', times: 2 }, 'Look after myself': { kind: 'habit', times: 7 }, 'Save for something': { kind: 'money' } };
 
 function welcome() {
   if (S.name) return;
   const w = $('#welcome'), behind = [$('aside'), $('main')], old = S.goals[0];
-  const goal = { name: old?.name || '', money: old ? !!old.target : null, target: old?.target || '', saved: old?.saved || '', by: old?.by || '', span: old?.by ? 'date' : null, know: null, steps: ['', '', ''] };
+  const goal = { name: old?.name || '', kind: old ? kindOf(old) : null, unit: old?.unit || '', times: old?.times || 3, start: old?.start ?? '', target: old?.target || '', saved: old?.saved || '', by: old?.by || '', span: old?.by ? 'date' : null, know: null, steps: ['', '', ''] };
   S.area = 'Home'; w.hidden = false; for (const x of behind) x.inert = true;
   const bar = h('i'), track = h('div', { className: 'track', role: 'progressbar', 'aria-label': 'Questions answered', 'aria-valuemin': 0, 'aria-valuemax': 7 }, bar), holder = h('div', { className: 'holder' });
   w.replaceChildren(holder, track);
@@ -42,7 +44,7 @@ function welcome() {
     (plate.querySelector('input') || plate.querySelector('button.foil'))?.focus({ preventScroll: true });
   }
   const next = (label, fn) => h('button', { className: 'foil', onclick: fn }, label);
-  const feet = (forward, skip) => h('div', { className: 'pairs' }, at > 0 && h('button', { className: 'quiet', onclick: () => go(at === 5 && !goal.name ? 1 : at - 1) }, 'Back'), forward, skip);
+  const feet = (forward, skip) => h('div', { className: 'pairs' }, at > 0 && h('button', { className: 'quiet', onclick: () => go(at === 5 && !goal.name ? 1 : at === 4 && goal.kind === 'habit' ? 2 : at - 1) }, 'Back'), forward, skip);
   const enter = fn => e => { if (e.key === 'Enter') { e.preventDefault(); fn(); } };
   const pick = (value, options, set, cls = 'big') => h('div', { className: `choices ${cls}`, role: 'radiogroup' }, options.map(([v, label]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(value === v), onclick: () => { set(v); draw(); } }, label)));
 
@@ -54,20 +56,27 @@ function welcome() {
       return [stamp, h('h1', {}, 'Welcome', h('br'), 'What should we call you?'), input, h('p', {}, 'Your name goes on the cover, and Claude will use it when it helps you.'), button];
     },
     () => {
-      const on = () => { goal.name = input.value.trim(); if (!goal.name) return input.focus(); if (/£|sav(e|ing)|million|money/i.test(goal.name)) goal.money ??= true; go(2); }, button = next('Continue', on);
+      const on = () => { goal.name = input.value.trim(); if (!goal.name) return input.focus(); if (IDEAS[goal.name] && !old) Object.assign(goal, IDEAS[goal.name]); go(2); }, button = next('Continue', on);
       const input = h('input', { value: goal.name, maxLength: 120, 'aria-label': 'My goal', placeholder: 'My biggest goal', autocomplete: 'off', oninput: () => { button.disabled = !input.value.trim(); }, onkeydown: enter(on) });
       button.disabled = !goal.name;
       return [h('h1', {}, `What are you working towards, ${firstName()}?`), input,
-        h('div', { className: 'choices ideas' }, IDEAS.map(x => h('button', { type: 'button', onclick: () => { input.value = x; button.disabled = false; input.focus(); } }, x))),
+        h('div', { className: 'choices ideas' }, Object.keys(IDEAS).map(x => h('button', { type: 'button', onclick: () => { input.value = x; button.disabled = false; input.focus(); } }, x))),
         feet(button, h('button', { className: 'quiet', onclick: () => { goal.name = ''; go(5); } }, 'Skip for now'))];
     },
     () => {
-      const num = (k, label, hint) => h('label', {}, label, h('input', { value: goal[k] ? gbp(goal[k]) : '', inputMode: 'decimal', placeholder: hint, oninput: e => { goal[k] = Math.max(0, money(e.target.value)); msg.textContent = ''; }, onkeydown: enter(on) }));
-      const msg = h('p', { className: 'late', role: 'status' });
-      const on = () => { if (goal.money && !goal.target) { msg.textContent = 'Add the amount you want to reach, like 10000.'; return holder.querySelector('input').focus(); } go(3); }, button = next('Continue', on);
-      button.disabled = goal.money === null;
-      return [h('h1', {}, 'How will you know you are there?'), pick(goal.money, [[true, 'I reach an amount of money'], [false, 'I tick off every step']], v => { goal.money = v; }),
-        goal.money && h('div', { className: 'sums' }, num('target', 'I want to reach', '£10,000'), num('saved', 'I have so far', '£0')), msg, feet(button)];
+      const msg = h('p', { className: 'late', role: 'status' }), k = goal.kind;
+      const box = (prop, label, hint, text) => h('label', {}, label, h('input', { value: goal[prop] === '' ? '' : k === 'money' ? gbp(goal[prop]) : goal[prop], maxLength: 20, inputMode: text ? 'text' : 'decimal', placeholder: hint, onkeydown: enter(on),
+        oninput: e => { const n = plain(e.target.value); goal[prop] = text ? e.target.value.trim() : Number.isFinite(n) ? n : ''; msg.textContent = ''; } }));
+      const on = () => {
+        const wrong = k === 'money' && !(goal.target > 0) ? 'Add the amount you want to reach, like 10000.' : k === 'number' && (goal.target === '' || goal.target === (goal.saved || 0)) ? 'Add the number you want to reach.' : '';
+        if (wrong) { msg.textContent = wrong; return holder.querySelector('[data-aim] input').focus(); } go(k === 'habit' ? 4 : 3);
+      }, button = next('Continue', on), aim = x => { x.dataset.aim = ''; return x; };
+      button.disabled = !k;
+      return [h('h1', {}, 'How will you know you are getting there?'), pick(k, Object.entries(KIND), v => { goal.kind = v; }, 'big kinds'),
+        k === 'steps' && h('p', {}, 'Your page becomes a staircase, one stair for every step.'),
+        k === 'habit' && [h('h2', {}, 'How often each week?'), pick(goal.times, [1, 2, 3, 4, 5, 6, 7].map(n => [n, n === 7 ? 'Every day' : String(n)]), v => { goal.times = v; })],
+        k === 'number' && h('div', { className: 'sums three' }, box('unit', 'I am counting', 'books, km, %', true), box('saved', 'I am at', '0'), aim(box('target', 'I want to reach', '24'))),
+        k === 'money' && h('div', { className: 'sums' }, aim(box('target', 'I want to reach', '£10,000')), box('saved', 'I have so far', '£0')), msg, feet(button)].flat();
     },
     () => {
       const spans = [[3, '3 months'], [6, '6 months'], [12, '1 year'], [60, '5 years'], ['date', 'Choose a date'], ['none', 'No date']];
@@ -94,9 +103,12 @@ function welcome() {
   function keepGoal() {
     if (!goal.name) return;
     const g = old || { id: id(), area: '' }; if (!old) S.goals.push(g);
-    Object.assign(g, { name: goal.name, target: goal.money ? goal.target || 0 : 0, by: goal.by });
-    if (goal.money && (goal.saved || 0) !== (g.saved || 0)) { const n = (goal.saved || 0) - (g.saved || 0); (g.log ||= []).push({ d: today, n }); }
-    g.saved = goal.money ? goal.saved || 0 : g.saved || 0;
+    const k = goal.kind, now = goal.saved || 0, was = g.saved || 0, measured = k === 'money' || k === 'number';
+    Object.assign(g, { name: goal.name, by: k === 'habit' ? '' : goal.by, target: measured ? goal.target || 0 : 0, saved: measured ? now : was });
+    if (k === 'money' && now !== was) (g.log ||= []).push({ d: today, n: now - was });
+    if (k === 'number') { g.unit = goal.unit; if (!old || goal.start === '') g.start = now; }
+    if (k === 'habit') g.times = goal.times;
+    setKind(g, k);
     S.stepsGoal = g.id;
     if (goal.know === 'yes') for (const text of goal.steps.map(x => x.trim()).filter(Boolean)) S.tasks.push({ id: id(), text, list: 'todo', area: spare(), goal: g.id, due: '', done: '' });
     const help = goal.know === 'no' && on('AI to do');
