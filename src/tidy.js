@@ -14,6 +14,7 @@ const GROUPS = {
 const byExt = {};
 for (const [g, exts] of Object.entries(GROUPS)) for (const e of exts.split(' ')) byExt[e] = g;
 
+const kindOf = p => byExt[path.extname(p).slice(1).toLowerCase()] || '';
 function scan(places) {
   const files = [], errors = [];
   for (const { name, dir } of places) {
@@ -58,4 +59,4 @@ function undo(moves) {
   }
   return { restored, left };
 }
-module.exports = { scan, move, undo };
+module.exports = { kindOf, scan, move, undo };

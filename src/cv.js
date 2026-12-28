@@ -8,7 +8,7 @@ function cvStart() {
   for (const c of S.cvs) if (c.status === 'writing') { c.status = 'failed'; c.error = 'The planner closed before Claude finished.'; }
   if (!S.cvInfo.name) cvPage = 'info';
 }
-const cvOpen = page => { cvPage = page; cvNote = ''; renderView(); $('#steps').scrollTop = 0; };
+const cvOpen = page => { cvPage = page; cvNote = ''; renderView(); $('#steps').scrollTop = 0; glide($('.cvmain')); };
 const jobName = j => [j.role, j.company].filter(Boolean).join(' - ');
 function field(label, o, k, { area, hint, list, type } = {}) {
   const i = h(area ? 'textarea' : 'input', { value: o[k] || '', placeholder: hint || '', oninput: () => { o[k] = i.value; save(); } });

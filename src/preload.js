@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('desk', {
   undo: () => r.invoke('tidy-undo'),
   findDuplicates: () => r.invoke('dup-find'),
   removeDuplicates: p => r.invoke('dup-remove', p),
+  peek: (how, f) => r.invoke('peek', how, f),
+  suggest: s => r.invoke('suggest', s),
   onDupProgress: f => r.on('dup-progress', (_, n) => f(n)),
   hasKey: () => r.invoke('key-has'),
   setKey: k => r.invoke('key-set', k),

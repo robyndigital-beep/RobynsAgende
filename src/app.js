@@ -23,7 +23,7 @@ const COVERS = { oxblood: 'Oxblood', emerald: 'Emerald', navy: 'Navy', black: 'B
 
 const S = Object.assign({
   name: '', off: [], tasks: [], jobs: [], about: '', focus: {}, cover: 'oxblood', tab: 'Overview', area: 'Home', calView: 'Week', aiCalendar: false, profiles: {},
-  goals: [{ id: id(), name: 'Make £1 million', target: 1000000, saved: 0 }],
+  goals: [],
   notes: AREAS.map(a => ({ id: id(), title: a, body: '', area: a })),
 }, desk.load() || {});
 // Bring planners from earlier versions up to date.
@@ -102,7 +102,7 @@ function renderLists() {
   }
 }
 
-function goArea(a, tab) { S.area = a; if (tab) S.tab = tab; editing = editGoal = null; save(); render(); }
+function goArea(a, tab) { S.area = a; if (tab) S.tab = tab; editing = editGoal = null; save(); render(); turnPage(); }
 
 /* ---------- home: a blend of all three ---------- */
 let cal = { links: [], events: [] };
@@ -245,11 +245,20 @@ function renderView() {
   const fields = () => [...v.querySelectorAll('form input')], kept = fields().map(f => [f.placeholder, f.value, f === document.activeElement]);
   v.replaceChildren(...views[S.tab]()); v.scrollTop = top;
   fields().forEach((f, i) => { const k = kept[i]; if (k && k[0] === f.placeholder) { f.value = k[1]; if (k[2]) f.focus(); } });
-  $('#tabs').replaceChildren(...tabs().map(t => h('button', { role: 'tab', 'aria-selected': String(S.tab === t), onclick: () => { S.tab = t; editing = editGoal = null; save(); render(); } }, t)));
+  $('#tabs').replaceChildren(...tabs().map(t => h('button', { role: 'tab', 'aria-selected': String(S.tab === t), onclick: () => { if (S.tab === t) return; S.tab = t; editing = editGoal = null; save(); render(); turnPage(); } }, t)));
+}
+
+// A leaf of paper lifts off the page underneath. Quick, and never in the way of a click.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function turnPage() {
+  if (calm.matches) return;
+  document.querySelector('.leaf')?.remove();
+  const leaf = h('div', { className: 'leaf' + ($('#steps').hidden ? '' : ' whole') }); $('main').append(leaf);
+  leaf.animate([{ transform: 'perspective(2200px) rotateY(0)' }, { transform: 'perspective(2200px) rotateY(-90deg)' }], { duration: 330, easing: 'cubic-bezier(.5,.1,.6,1)' }).finished.finally(() => leaf.remove()).catch(() => {});
 }
 
 /* ---------- Steps: one goal, the money, and the way there ---------- */
-function openSteps(g) { S.stepsGoal = g.id; S.tab = 'Steps'; save(); render(); }
+function openSteps(g) { S.stepsGoal = g.id; S.tab = 'Steps'; save(); render(); turnPage(); }
 // Round-number stops on the way to the target: 1, 2.5, 5, 10, 25...
 function milestones(target) {
   const out = [];
@@ -293,6 +302,10 @@ function takesBox(g) {
     m > 0 && h('p', {}, h('b', {}, gbp(Math.ceil(left / m))), ` a month for ${m >= 24 ? Math.round(m / 12) + ' years' : m + (m === 1 ? ' month' : ' months')}, before any interest or growth`),
     at > 0 && h('p', {}, `At your pace so far, ${gbp(Math.round(pace))} a month, it would take ${at > 1200 ? 'over 100 years' : at >= 24 ? Math.round(at / 12) + ' years' : Math.ceil(at) + ' months'}.`));
 }
+function stepsRequest(g) {
+  const tasks = S.tasks.filter(t => t.goal === g.id);
+  return `Give me the steps to reach my goal: ${g.name}.` + (g.target ? ` I have ${gbp(g.saved)} of ${gbp(g.target)}${g.by ? `, and want to get there by ${fmt(fromKey(g.by), { month: 'long', year: 'numeric' })}` : ''}.` : '') + (tasks.length ? ` Already on my list: ${tasks.map(t => t.text).join('; ')}.` : '');
+}
 function stepsView() {
   const goals = S.goals.filter(inArea), g = goals.find(x => x.id === S.stepsGoal) || goals[0];
   if (!g) return [h('h1', {}, 'Steps'), h('p', { className: 'empty' }, 'Add a goal first and its steps will show here.'), h('div', {}, h('button', { className: 'btn', onclick: () => { S.tab = 'Goals'; save(); render(); } }, 'Add a goal'))];
@@ -301,7 +314,7 @@ function stepsView() {
   let from = 0;
   const climb = g.target ? milestones(g.target).map(m => { const s = { top: short(m), fill: (g.saved - from) / (m - from) }; from = m; return s; })
     : ordered.slice(Math.max(0, Math.min(done - 2, ordered.length - 7))).slice(0, 7).map(t => ({ top: '', label: t.text, fill: t.done ? 1 : 0 }));
-  const ask = () => { S.tab = 'AI to do'; addJob(`Give me the steps to reach my goal: ${g.name}.` + (g.target ? ` I have ${gbp(g.saved)} of ${gbp(g.target)}${g.by ? `, and want to get there by ${fmt(fromKey(g.by), { month: 'long', year: 'numeric' })}` : ''}.` : '') + (tasks.length ? ` Already on my list: ${tasks.map(t => t.text).join('; ')}.` : ''), { goal: g.id, area: g.area || here() }); render(); };
+  const ask = () => { S.tab = 'AI to do'; addJob(stepsRequest(g), { goal: g.id, area: g.area || here() }); render(); };
   return [
     goals.length > 1 && h('div', { className: 'chips' }, goals.map(x => h('button', { 'aria-pressed': String(x === g), onclick: () => openSteps(x) }, x.name))),
     h('div', { className: 'row goalhead' }, h('h1', {}, g.name), h('p', {}, g.target ? [h('b', {}, gbp(g.saved)), ` of ${gbp(g.target)}`] : [h('b', {}, String(done)), ` of ${tasks.length} steps`], ` (${pct > 0 && pct < 10 ? pct.toFixed(1) : Math.floor(pct)}%)`)),
@@ -416,6 +429,23 @@ function dialog(title, ...body) { dlg.replaceChildren(h('h1', {}, title), ...bod
 const closeBtn = (label = 'Close') => h('button', { className: 'plain', onclick: () => dlg.close() }, label);
 function confirmBox(q, yes, fn) { dialog(q, h('div', { className: 'row' }, h('button', { className: 'btn', onclick: () => { dlg.close(); fn(); } }, yes), closeBtn('Keep it'))); }
 
+// Look inside a file without leaving the list. Press View again to fold it away.
+function peekBits(key, name) {
+  const box = h('div', { className: 'peek', hidden: true });
+  const btn = h('button', { type: 'button', className: 'plain view', 'aria-expanded': 'false', 'aria-label': `View ${name}`, onclick: async () => {
+    const show = box.hidden; btn.setAttribute('aria-expanded', String(show)); btn.textContent = show ? 'Hide' : 'View'; box.hidden = !show;
+    if (!show) return;
+    box.replaceChildren(h('p', { className: 'soft' }, 'Opening'));
+    const r = await desk.peek('look', key).catch(() => null);
+    if (!r) return box.replaceChildren(h('p', {}, 'This file has moved or cannot be read.'));
+    box.replaceChildren(...[r.picture && h('img', { src: r.picture, alt: `Preview of ${name}` }), r.text && h('pre', {}, r.text),
+      !r.picture && !r.text && h('p', {}, r.canOpen ? 'No preview for this one. Open it to see what is inside.' : 'No preview for this kind of file.'),
+      h('p', { className: 'soft' }, `${r.type || 'File'}, ${size(r.size)}, last changed ${fmt(new Date(r.changed), { day: 'numeric', month: 'long', year: 'numeric' })}`),
+      h('div', { className: 'row' }, r.canOpen && h('button', { type: 'button', className: 'plain', onclick: () => desk.peek('open', key) }, 'Open it'), h('button', { type: 'button', className: 'plain', onclick: () => desk.peek('show', key) }, 'Show me where it is'))].filter(Boolean));
+    box.scrollIntoView({ block: 'nearest' });
+  } }, 'View');
+  return [btn, box];
+}
 async function openTidy(message) {
   const { files, errors, canUndo } = await desk.scan();
   const picked = new Set(files.map(f => f.id));
@@ -429,10 +459,9 @@ async function openTidy(message) {
   const groups = [...new Set(files.map(f => f.group))];
   dialog('Tidy my files',
     message && h('p', {}, message),
-    h('p', {}, files.length ? 'These loose files in your Desktop, Downloads, Documents and Pictures will move into a folder for their type, in the same place. Untick anything you want to leave. Nothing is deleted.' : 'Your Desktop, Downloads, Documents and Pictures have no loose files to sort.'),
+    h('p', {}, files.length ? 'These loose files in your Desktop, Downloads, Documents and Pictures will move into a folder for their type, in the same place. Not sure what one is? Press View. Untick anything you want to leave. Nothing is deleted.' : 'Your Desktop, Downloads, Documents and Pictures have no loose files to sort.'),
     errors.length > 0 && h('p', {}, `No access to ${errors.join(' and ')}. Allow Desk Planner in your laptop's privacy settings, then try again.`),
-    files.length > 0 && h('div', { className: 'files' }, groups.map(g => [h('h3', {}, g), ...files.filter(f => f.group === g).map(f =>
-      h('label', {}, h('input', { type: 'checkbox', checked: true, onchange: e => { e.target.checked ? picked.add(f.id) : picked.delete(f.id); label(); } }), f.name, h('small', {}, f.place)))])),
+    files.length > 0 && h('div', { className: 'files' }, groups.map(g => [h('h3', {}, g), ...files.filter(f => f.group === g).map(f => { const [view, box] = peekBits(f.id, f.name); return [h('div', { className: 'line' }, h('label', {}, h('input', { type: 'checkbox', checked: true, onchange: e => { e.target.checked ? picked.add(f.id) : picked.delete(f.id); label(); } }), f.name, h('small', {}, f.place)), view), box]; })])),
     h('div', { className: 'row' }, files.length > 0 && go,
       canUndo && h('button', { className: 'plain', onclick: async () => { const r = await desk.undo(); openTidy(`Put ${r.restored} ${r.restored === 1 ? 'file' : 'files'} back.` + (r.left ? ` ${r.left} could not be put back.` : '')); } }, 'Undo last tidy'),
       h('button', { className: 'plain', onclick: () => openDuplicates() }, 'Find duplicate files'), closeBtn()));
@@ -466,7 +495,7 @@ async function openDuplicates(message) {
         if (e.target.checked && boxes.every(b => b.checked)) { e.target.checked = false; return; } // never the last copy
         e.target.checked ? picked.add(f.path) : picked.delete(f.path); label();
       } }));
-      return [h('h3', {}, `${pathBits(g[0].path)[0]}, ${size(g[0].size)}`), g.map((f, i) => { const [n, d] = pathBits(f.path); return h('label', { className: 'dup' }, boxes[i], h('span', {}, n, h('em', {}, d))); })];
+      return [h('h3', {}, `${pathBits(g[0].path)[0]}, ${size(g[0].size)}`), g.map((f, i) => { const [n, d] = pathBits(f.path); const [view, box] = peekBits(f.path, n); return [h('div', { className: 'line' }, h('label', { className: 'dup' }, boxes[i], h('span', {}, n, h('em', {}, d))), view), box]; })];
     })),
     h('div', { className: 'row' }, groups.length > 0 && go, h('button', { className: 'plain', onclick: () => openTidy() }, 'Back to tidying'), closeBtn()));
 }

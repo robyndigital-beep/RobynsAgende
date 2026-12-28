@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, clipboard, dialog, globalShortcut, safeStorage, ipcMain, nativeImage, screen, shell } = require('electron');
 const fs = require('fs'), path = require('path');
 const tidy = require('./tidy'), duplicates = require('./duplicates'), assistant = require('./assistant');
-const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates'), cvfile = require('./cvfile');
+const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates'), cvfile = require('./cvfile'), peek = require('./peek');
 const boot = globalThis.deskBoot;
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
 const SHORTCUT = 'CommandOrControl+Alt+P';
@@ -134,6 +134,19 @@ ipcMain.handle('dup-remove', async (_, paths) => {
   const r = await duplicates.remove(lastGroups, paths, p => shell.trashItem(p));
   lastGroups = [];
   return r;
+});
+// Only files from the list on screen can be looked at: a number from the tidy scan, or a path from the duplicates search.
+ipcMain.handle('peek', (_, how, f) => {
+  const t = typeof f === 'number' ? lastScan.find(x => x.id === f) : null;
+  const p = t ? path.join(t.dir, t.name) : lastGroups.flat().find(x => x.path === f)?.path;
+  if (!p || !fs.existsSync(p) || !['look', 'open', 'show'].includes(how)) return null;
+  return peek[how](p);
+});
+const SUGGEST = process.env.DESK_SUGGEST || 'https://desk-planner-suggestions.netlify.app/';
+ipcMain.handle('suggest', async (_, s) => {
+  const cut = (v, n) => String(v || '').slice(0, n);
+  const body = new URLSearchParams({ 'form-name': 'suggestion', kind: cut(s.kind, 60), message: cut(s.message, 3000), email: cut(s.email, 120), version: String(boot?.build || '') });
+  try { return (await fetch(SUGGEST, { method: 'POST', body, signal: AbortSignal.timeout(20000) })).ok; } catch (e) { log('suggest', e.message); return false; }
 });
 /* The Claude key is encrypted by the laptop's own key store and never handed to the page. */
 const keyFile = () => file('claude.key');
