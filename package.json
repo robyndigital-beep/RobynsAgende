@@ -17,6 +17,6 @@
   "@anthropic-ai/sdk": "^1.25.0",
   "ical.js": "^2.2.1"
  },
- "updates": "",
+ "updates": "https://raw.githubusercontent.com/robyndigital-beep/RobynsAgende/main/release/",
  "deskBuild": 1
 }
