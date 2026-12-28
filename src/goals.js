@@ -61,6 +61,48 @@ function climbOf(g) {
   return ordered.slice(Math.max(0, Math.min(done - 2, ordered.length - 7))).slice(0, 7).map(t => ({ top: '', label: t.text, fill: t.done ? 1 : 0 }));
 }
 
+/* ---------- money ---------- */
+// Round-number stops on the way to the target: 1, 2.5, 5, 10, 25...
+function milestones(target) {
+  const out = [];
+  for (let p = 1; p < target; p *= 10) for (const m of [1, 2.5, 5]) if (p * m >= 5 && p * m < target * 0.9) out.push(p * m);
+  return [...out.slice(-7), target];
+}
+const short = n => n >= 1e6 ? '£' + +(n / 1e6).toFixed(2) + 'm' : n >= 1e4 ? '£' + +(n / 1e3).toFixed(1) + 'k' : gbp(n);
+const money = s => { const n = parseFloat(String(s).replace(/[£,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+const monthsTo = k => Math.max(1, Math.round((fromKey(k) - fromKey(today)) / 864e5 / 30.44));
+function stairs(steps) { // steps: [{ top, label, fill 0..1 }]
+  const marked = steps.findIndex(s => s.now), now = marked >= 0 ? marked : steps.findIndex(s => s.fill < 1);
+  return h('ol', { className: 'stairs' }, steps.map((s, i) => {
+    const block = h('div', { className: 'block' }, h('div', { className: 'fill' })), li = h('li', { className: s.fill >= 1 ? 'reached' : i === now ? 'next' : '' },
+      h('span', { className: 'cap' }, i === now && h('em', {}, s.tag || 'Next step'), h('b', {}, s.top), s.label && h('small', {}, s.label)), block);
+    block.style.height = 14 + 62 * (i + 1) / steps.length + '%'; block.firstChild.style.height = Math.max(0, Math.min(1, s.fill)) * 100 + '%';
+    return li;
+  }));
+}
+function savingsBox(g) {
+  const log = g.log ||= [];
+  return h('section', {}, h('h1', {}, 'My savings'),
+    addForm(log.length || g.saved ? 'Add an amount I saved, in pounds' : 'How much have I saved so far?', v => {
+      const n = money(v); if (!n) return;
+      const change = Math.max(n, -g.saved); g.saved = Math.round((g.saved + change) * 100) / 100; log.push({ d: today, n: change }); save(); render();
+    }),
+    h('ul', {}, log.slice(-4).reverse().map(x => h('li', { className: 'saving' }, h('span', {}, fmt(fromKey(x.d), { day: 'numeric', month: 'short', year: 'numeric' })), h('b', {}, (x.n > 0 ? '+' : '−') + gbp(Math.abs(x.n))),
+      h('button', { className: 'plain', 'aria-label': `Undo ${gbp(x.n)}`, onclick: () => { g.saved = Math.max(0, Math.round((g.saved - x.n) * 100) / 100); log.splice(log.indexOf(x), 1); save(); render(); } }, 'Undo')))),
+    h('p', { className: 'soft' }, 'Taken money out? Type it with a minus, like -50.'));
+}
+function takesBox(g) {
+  const left = Math.max(0, g.target - g.saved), next = milestones(g.target).find(m => m > g.saved), log = g.log || [];
+  if (!left) return h('section', {}, h('h1', {}, 'You did it'), h('p', {}, `You have reached ${gbp(g.target)}.`));
+  const days = log.length > 1 ? (fromKey(today) - fromKey(log[0].d)) / 864e5 : 0, pace = days >= 28 ? log.slice(1).reduce((a, x) => a + x.n, 0) / (days / 30.44) : 0;
+  const m = g.by && g.by > today ? monthsTo(g.by) : 0, at = pace > 0 ? left / pace : 0;
+  return h('section', {}, h('h1', {}, 'What it takes'),
+    h('p', {}, h('b', {}, gbp(next - g.saved)), ` more to reach ${gbp(next)}`), next !== g.target && h('p', {}, h('b', {}, gbp(left)), ` more to reach ${gbp(g.target)}`),
+    h('label', { className: 'by' }, 'I want to get there by', h('input', { type: 'date', value: g.by || '', min: today, onchange: e => { g.by = e.target.value; save(); renderView(); } })),
+    m > 0 && h('p', {}, h('b', {}, gbp(Math.ceil(left / m))), ` a month for ${m >= 24 ? Math.round(m / 12) + ' years' : m + (m === 1 ? ' month' : ' months')}, before any interest or growth`),
+    at > 0 && h('p', {}, `At your pace so far, ${gbp(Math.round(pace))} a month, it would take ${at > 1200 ? 'over 100 years' : at >= 24 ? Math.round(at / 12) + ' years' : Math.ceil(at) + ' months'}.`));
+}
+
 /* ---------- the two boxes under it ---------- */
 function progressBox(g) {
   const k = kindOf(g);

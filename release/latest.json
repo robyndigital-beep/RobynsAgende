@@ -1,6 +1,6 @@
 {
- "build": 3,
+ "build": 4,
  "shell": 1,
- "notes": "Reminders on your phone, goals for anyone, a welcome that helps plan yours, and a richer look",
- "sha256": "e1f14a8e0f30c81ddf710e8fb1355d84264ed1fde5c5ed988b82df9450249f74"
+ "notes": "Your planner on your phone, with the same information as your laptop",
+ "sha256": "c443a42982e5d77dad88325bffd97546fce7b136974bbbadfa93f5ab4c43b07e"
 }

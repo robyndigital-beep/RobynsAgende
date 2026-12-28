@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, Notification, clipboard, dialog, globalShortcut, safeStorage, ipcMain, nativeImage, screen, shell } = require('electron');
 const fs = require('fs'), path = require('path');
 const tidy = require('./tidy'), duplicates = require('./duplicates'), assistant = require('./assistant');
-const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates'), cvfile = require('./cvfile'), peek = require('./peek'), remind = require('./remind');
+const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates'), cvfile = require('./cvfile'), peek = require('./peek'), remind = require('./remind'), share = require('./sync');
 const boot = globalThis.deskBoot;
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
 const SHORTCUT = 'CommandOrControl+Alt+P';
@@ -182,6 +182,32 @@ ipcMain.handle('open-email', async (_, { to, subject, body }, from) => {
   if (!fits) clipboard.writeText(body);
   shell.openExternal(fits ? full : base);
   return fits;
+});
+/* ---------- the phone: a scrambled shared copy, only after the person sets it up ---------- */
+const PHONE = process.env.DESK_PHONE || 'https://desk-planner-phone.netlify.app';
+let code = null, codeKeys = null, memo = {};
+function phoneCode() { if (code === null) { try { code = safeStorage.decryptString(fs.readFileSync(file('phone.key'))); } catch { code = ''; } } return code; }
+const phoneKeys = async () => codeKeys ??= await share.keys(phoneCode());
+async function phoneShow() {
+  const url = `${PHONE}/#${phoneCode()}`;
+  return { code: share.showCode(phoneCode()), url, qr: await require('qrcode').toDataURL(url, { margin: 1, width: 480, errorCorrectionLevel: 'M' }) };
+}
+ipcMain.handle('phone-get', () => ({ on: !!phoneCode(), doc: readJson('sync.json') }));
+ipcMain.handle('phone-on', () => {
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  if (!phoneCode()) { code = share.newCode(); codeKeys = null; memo = {}; fs.writeFileSync(file('phone.key'), safeStorage.encryptString(code), { mode: 0o600 }); }
+  return true;
+});
+ipcMain.handle('phone-show', phoneShow);
+ipcMain.handle('phone-sync', async (_, doc) => {
+  if (!phoneCode()) return null;
+  try { const r = await share.round(PHONE, await phoneKeys(), doc, { make: true, memo }); if (!phoneCode()) return null; writeJson('sync.json', r); return r; }
+  catch (e) { log('phone', e.message); return null; }
+});
+ipcMain.handle('phone-off', async () => {
+  try { const r = await fetch(`${PHONE}/shared/${(await phoneKeys()).place}`, { method: 'DELETE', signal: AbortSignal.timeout(20000) }); if (!r.ok) return false; } catch { return false; }
+  code = ''; codeKeys = null; memo = {}; for (const f of ['phone.key', 'sync.json']) fs.rmSync(file(f), { force: true });
+  return true;
 });
 /* ---------- reminders ---------- */
 let want = [], where = 'off', syncing = null, again = null;

@@ -263,3 +263,4 @@ button.foil:disabled{opacity:.4;cursor:default}.pairs{display:flex;gap:26px;alig
 .ticks{display:flex;gap:6px;margin:6px 0 8px}.ticks button{width:36px;height:36px;border-radius:50%;border:1px solid var(--soft);font-size:14.5px;color:var(--ink)}.ticks [aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}.ticks button:disabled{opacity:.35;cursor:default}
 .goal .edit label,.edit label{min-width:0}.edit>label{grid-template-columns:96px 1fr}
 .choices.kinds{max-width:430px}
+.qr{width:240px;height:240px;align-self:center;border-radius:4px}.code{font-size:21px;letter-spacing:.08em;user-select:text;text-align:center}

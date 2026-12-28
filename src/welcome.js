@@ -1,8 +1,4 @@
 /* The person's name on the cover, and the welcome shown the first time the planner opens. */
-const firstName = () => S.name.split(/\s+/)[0];
-function greeting() { const t = new Date().getHours(); return `Good ${t < 12 ? 'morning' : t < 18 ? 'afternoon' : 'evening'}, ${firstName()}`; }
-const initials = name => { const w = name.trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? [w[0], w.at(-1)] : w).map(x => [...x][0].toUpperCase()).join(''); };
-const crest = name => h('span', { className: 'crest' + (initials(name).length > 1 ? ' two' : '') }, h('span', {}, initials(name)));
 function renderCrest() { const c = $('#crest'); c.hidden = !S.name; if (S.name) { c.replaceChildren(crest(S.name)); c.setAttribute('aria-label', `${S.name}'s settings`); } }
 
 /* Turn profiles or pages on and off. At least one profile always stays on. */
@@ -17,11 +13,6 @@ function choices(all, after = render) {
   draw(); return box;
 }
 
-// Things arrive one after another from the side you are heading to.
-function glide(box, way = 1) {
-  if (!box || calm.matches) return;
-  [...box.children].slice(0, 9).forEach((x, i) => x.animate([{ opacity: 0, transform: `translateX(${36 * way}px)` }, { opacity: 1, transform: 'none' }], { duration: 340, delay: i * 32, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
-}
 // Ready-made goals, each with the way of measuring that suits it. Everything can be changed on the next page.
 const IDEAS = { 'Get fitter': { kind: 'habit', times: 3 }, 'Do well in my studies': { kind: 'number', unit: '%' }, 'Grow my business': { kind: 'number', unit: 'clients' }, 'Get a new job': { kind: 'steps' }, 'Read more': { kind: 'number', unit: 'books' },
   'Learn something new': { kind: 'habit', times: 2 }, 'Look after myself': { kind: 'habit', times: 7 }, 'Save for something': { kind: 'money' } };

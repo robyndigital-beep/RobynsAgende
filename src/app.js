@@ -1,31 +1,11 @@
-const $ = s => document.querySelector(s);
-function h(tag, props = {}, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k in e && !k.startsWith('aria')) e[k] = v;
-    else e.setAttribute(k, v);
-  }
-  e.append(...kids.flat(Infinity).filter(x => x != null && x !== false));
-  return e;
-}
-const id = () => crypto.randomUUID();
-const pad = n => String(n).padStart(2, '0');
-const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
-const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-const monday = d => addDays(d, -((d.getDay() + 6) % 7));
-const fmt = (d, o) => d.toLocaleDateString('en-GB', o);
-const gbp = n => '£' + Number(n).toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(+n) ? 0 : 2, maximumFractionDigits: 2 });
-const AREAS = ['Business', 'University', 'Personal'];
 const PAGES = ['Calendar', 'Goals', 'Steps', 'AI to do', 'CVs', 'Notes'];
-const COVERS = { oxblood: 'Oxblood', emerald: 'Emerald', navy: 'Navy', black: 'Black', sage: 'Sage', camel: 'Camel', blush: 'Blush' };
 
+const LOADED = desk.load();
 const S = Object.assign({
   name: '', off: [], tasks: [], jobs: [], about: '', focus: {}, cover: 'oxblood', tab: 'Overview', area: 'Home', calView: 'Week', aiCalendar: false, profiles: {},
   goals: [], remind: { where: 'off', lead: 30, at: '09:00' },
   notes: AREAS.map(a => ({ id: id(), title: a, body: '', area: a })),
-}, desk.load() || {});
+}, LOADED || {});
 // Bring planners from earlier versions up to date.
 const DEFAULT_COVER = { Business: 'black', University: 'navy', Personal: 'sage' };
 for (const a of AREAS) S.profiles[a] = { cover: DEFAULT_COVER[a], about: '', mail: null, ...S.profiles[a] };
@@ -34,37 +14,14 @@ for (const t of S.tasks) t.area ||= 'Personal';
 for (const n of S.notes) if (n.area == null) n.area = { Business: 'Business', Study: 'University', Personal: 'Personal' }[n.title] || '';
 if (S.area === 'Study') S.area = 'University';
 // Profiles and pages the person has turned off are hidden, never deleted.
-const on = x => !S.off.includes(x);
-const areas = () => AREAS.filter(on);
-const spare = () => areas().at(-1); // where something goes when no profile was chosen
 if (S.area !== 'Home' && !areas().includes(S.area)) S.area = 'Home';
-const isHome = () => S.area === 'Home';
 const tabs = () => [isHome() ? 'Overview' : 'Email', ...PAGES.filter(p => on(p) && (p !== 'CVs' || isHome()))];
-const coverOf = a => a in S.profiles ? S.profiles[a].cover : S.cover;
-const mark = a => h('i', { className: 'mark', 'data-cover': coverOf(a) });
-const inArea = x => !x.area || (isHome() ? on(x.area) : x.area === S.area); // goals, notes and jobs without a profile show everywhere
-const here = () => isHome() ? '' : S.area;
 let editing = null, editGoal = null, week = monday(new Date()), note = S.notes[0]?.id, today = key(new Date());
 let timer;
-function save() { clearTimeout(timer); timer = setTimeout(() => { timer = null; desk.save(S); planReminders(); }, 250); }
+function save() { clearTimeout(timer); timer = setTimeout(() => { timer = null; desk.save(S); planReminders(); linkSoon(); }, 250); }
 addEventListener('beforeunload', () => { if (timer) desk.saveNow(S); });
 
 /* ---------- tasks ---------- */
-const shown = t => isHome() ? on(t.area) : t.area === S.area;
-const current = t => !t.done || t.done === today; // ticked tasks stay until the end of the day
-function addTask(text, extra) {
-  text = text.trim(); if (!text) return;
-  S.tasks.push({ id: id(), text, list: 'todo', area: here() || spare(), goal: '', due: '', done: '', ...extra });
-  save(); render();
-}
-function dueLabel(t) {
-  if (!t.due) return null;
-  if (t.due < today && !t.done) return h('span', { className: 'late' }, 'Overdue, ' + fmt(fromKey(t.due), { day: 'numeric', month: 'short' }));
-  const at = t.time ? ', ' + t.time : '';
-  if (t.due === today) return 'Today' + at;
-  if (t.due === key(addDays(new Date(), 1))) return 'Tomorrow' + at;
-  return fmt(fromKey(t.due), { weekday: 'short', day: 'numeric', month: 'short' }) + at;
-}
 function taskRow(t, where) {
   if (editing === where + t.id) return taskEditor(t);
   const goal = S.goals.find(g => g.id === t.goal);
@@ -74,10 +31,6 @@ function taskRow(t, where) {
       onclick: () => { t.done = t.done ? '' : today; save(); render(); } }),
     h('button', { className: 'txt', title: 'Click to edit', onclick: () => { editing = where + t.id; render(); $('.edit input')?.focus(); } },
       h('b', {}, t.text), bits.length ? h('small', {}, bits.flatMap((b, i) => i ? [' · ', b] : [b])) : null));
-}
-function select(value, options, onchange) {
-  const s = h('select', { onchange: () => onchange(s.value) }, options.map(([v, l]) => h('option', { value: v }, l)));
-  s.value = value; return s;
 }
 function taskEditor(t) {
   const close = () => { editing = null; save(); render(); };
@@ -109,16 +62,6 @@ function goArea(a, tab) { S.area = a; if (tab) S.tab = tab; editing = editGoal =
 
 /* ---------- home: a blend of all three ---------- */
 let cal = { links: [], events: [] };
-const time = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-const eventsOn = k => { const a = fromKey(k).getTime(), b = addDays(fromKey(k), 1).getTime();
-  return cal.events.filter(e => shown(e) && (e.allDay ? e.from <= k && k <= e.to : e.start < b && (e.end > a || e.start >= a))).sort((x, y) => y.allDay - x.allDay || x.start - y.start); };
-function eventRow(e) {
-  const over = !e.allDay && e.end < Date.now();
-  return h('li', { className: 'event' + (over ? ' over' : '') }, h('span', { className: 'when' }, e.allDay ? 'All day' : time(e.start)), mark(e.area),
-    h('div', {}, e.title, h('small', {}, [!e.allDay && e.end > e.start && 'until ' + time(e.end), isHome() && e.area, e.place].filter(Boolean).join(' · '))));
-}
-const urgent = t => !t.done && (t.list === 'must' || (t.due && t.due <= today));
-const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9');
 function renderHome() {
   const q = $('#quick select'), was = q.value; q.replaceChildren(...areas().map(a => h('option', { value: a }, a))); if (areas().includes(was)) q.value = was;
   const ev = eventsOn(today);
@@ -249,7 +192,6 @@ function renderView() {
 }
 
 // A leaf of paper lifts off the page underneath. Quick, and never in the way of a click.
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function turnPage() {
   if (calm.matches) return;
   document.querySelector('.leaf')?.remove();
@@ -259,46 +201,6 @@ function turnPage() {
 
 /* ---------- Steps: one goal, the money, and the way there ---------- */
 function openSteps(g) { S.stepsGoal = g.id; S.tab = 'Steps'; save(); render(); turnPage(); }
-// Round-number stops on the way to the target: 1, 2.5, 5, 10, 25...
-function milestones(target) {
-  const out = [];
-  for (let p = 1; p < target; p *= 10) for (const m of [1, 2.5, 5]) if (p * m >= 5 && p * m < target * 0.9) out.push(p * m);
-  return [...out.slice(-7), target];
-}
-const short = n => n >= 1e6 ? '£' + +(n / 1e6).toFixed(2) + 'm' : n >= 1e4 ? '£' + +(n / 1e3).toFixed(1) + 'k' : gbp(n);
-const money = s => { const n = parseFloat(String(s).replace(/[£,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
-const monthsTo = k => Math.max(1, Math.round((fromKey(k) - fromKey(today)) / 864e5 / 30.44));
-function stairs(steps) { // steps: [{ top, label, fill 0..1 }]
-  const marked = steps.findIndex(s => s.now), now = marked >= 0 ? marked : steps.findIndex(s => s.fill < 1);
-  return h('ol', { className: 'stairs' }, steps.map((s, i) => {
-    const block = h('div', { className: 'block' }, h('div', { className: 'fill' })), li = h('li', { className: s.fill >= 1 ? 'reached' : i === now ? 'next' : '' },
-      h('span', { className: 'cap' }, i === now && h('em', {}, s.tag || 'Next step'), h('b', {}, s.top), s.label && h('small', {}, s.label)), block);
-    block.style.height = 14 + 62 * (i + 1) / steps.length + '%'; block.firstChild.style.height = Math.max(0, Math.min(1, s.fill)) * 100 + '%';
-    return li;
-  }));
-}
-function savingsBox(g) {
-  const log = g.log ||= [];
-  return h('section', {}, h('h1', {}, 'My savings'),
-    addForm(log.length || g.saved ? 'Add an amount I saved, in pounds' : 'How much have I saved so far?', v => {
-      const n = money(v); if (!n) return;
-      const change = Math.max(n, -g.saved); g.saved = Math.round((g.saved + change) * 100) / 100; log.push({ d: today, n: change }); save(); render();
-    }),
-    h('ul', {}, log.slice(-4).reverse().map(x => h('li', { className: 'saving' }, h('span', {}, fmt(fromKey(x.d), { day: 'numeric', month: 'short', year: 'numeric' })), h('b', {}, (x.n > 0 ? '+' : '−') + gbp(Math.abs(x.n))),
-      h('button', { className: 'plain', 'aria-label': `Undo ${gbp(x.n)}`, onclick: () => { g.saved = Math.max(0, Math.round((g.saved - x.n) * 100) / 100); log.splice(log.indexOf(x), 1); save(); render(); } }, 'Undo')))),
-    h('p', { className: 'soft' }, 'Taken money out? Type it with a minus, like -50.'));
-}
-function takesBox(g) {
-  const left = Math.max(0, g.target - g.saved), next = milestones(g.target).find(m => m > g.saved), log = g.log || [];
-  if (!left) return h('section', {}, h('h1', {}, 'You did it'), h('p', {}, `You have reached ${gbp(g.target)}.`));
-  const days = log.length > 1 ? (fromKey(today) - fromKey(log[0].d)) / 864e5 : 0, pace = days >= 28 ? log.slice(1).reduce((a, x) => a + x.n, 0) / (days / 30.44) : 0;
-  const m = g.by && g.by > today ? monthsTo(g.by) : 0, at = pace > 0 ? left / pace : 0;
-  return h('section', {}, h('h1', {}, 'What it takes'),
-    h('p', {}, h('b', {}, gbp(next - g.saved)), ` more to reach ${gbp(next)}`), next !== g.target && h('p', {}, h('b', {}, gbp(left)), ` more to reach ${gbp(g.target)}`),
-    h('label', { className: 'by' }, 'I want to get there by', h('input', { type: 'date', value: g.by || '', min: today, onchange: e => { g.by = e.target.value; save(); renderView(); } })),
-    m > 0 && h('p', {}, h('b', {}, gbp(Math.ceil(left / m))), ` a month for ${m >= 24 ? Math.round(m / 12) + ' years' : m + (m === 1 ? ' month' : ' months')}, before any interest or growth`),
-    at > 0 && h('p', {}, `At your pace so far, ${gbp(Math.round(pace))} a month, it would take ${at > 1200 ? 'over 100 years' : at >= 24 ? Math.round(at / 12) + ' years' : Math.ceil(at) + ' months'}.`));
-}
 function stepsView() {
   const goals = S.goals.filter(inArea), g = goals.find(x => x.id === S.stepsGoal) || goals[0];
   if (!g) return [h('h1', {}, 'Steps'), h('p', { className: 'empty' }, 'Add a goal first and its steps will show here.'), h('div', {}, h('button', { className: 'btn', onclick: () => { S.tab = 'Goals'; save(); render(); } }, 'Add a goal'))];
@@ -498,6 +400,7 @@ async function openSettings(page = 'General') {
     h('p', {}, 'Home cover'), covers(S.cover, k => { S.cover = k; openSettings(); }),
     h('label', { className: 'files' }, h('input', { type: 'checkbox', checked: on, onchange: async e => { e.target.checked = await desk.setLogin(e.target.checked); } }), ' Open when my laptop starts'),
     h('p', {}, `Press ${desk.mac ? 'Command + Option + P' : 'Ctrl + Alt + P'} to bring the planner in front of your other windows.`),
+    ...phoneSettings(),
     ...reminderSettings(),
     updateSettings(),
     ...claudeSettings(),
@@ -562,11 +465,11 @@ $('#tidyBtn').addEventListener('click', () => openTidy());
 $('#crest').addEventListener('click', () => openSettings());
 $('#setBtn').addEventListener('click', () => openSettings(isHome() ? 'General' : S.area));
 $('#quick').addEventListener('submit', e => { e.preventDefault(); const i = $('#quick input'); addTask(i.value, { list: 'must', area: $('#quick select').value }); i.value = ''; });
-desk.onCalendar(c => { cal = c; renderDate(); if (!editing) { renderLists(); if (['Overview', 'Calendar'].includes(S.tab)) renderView(); } });
+desk.onCalendar(c => { cal = c; linkSoon(); renderDate(); if (!editing) { renderLists(); if (['Overview', 'Calendar'].includes(S.tab)) renderView(); } });
 desk.onInsets(i => { for (const s of ['left', 'right', 'bottom']) { const p = 'padding' + s[0].toUpperCase() + s.slice(1); document.body.style[p] = ''; if (i[s]) document.body.style[p] = parseFloat(getComputedStyle(document.body)[p]) + i[s] + 'px'; } });
 for (const j of S.jobs) if (j.status === 'working') j.status = 'waiting'; // closed part-way through
 cvStart(); welcome();
-render(); desk.getCalendar().then(c => { cal = c; calReady = true; render(); planReminders(); }); setInterval(planReminders, 10 * 60e3); refreshMail(); setInterval(refreshMail, 5 * 60e3);
+render(); desk.getCalendar().then(c => { cal = c; calReady = true; render(); planReminders(); linkStart(); }); setInterval(planReminders, 10 * 60e3); refreshMail(); setInterval(refreshMail, 5 * 60e3);
 setInterval(() => { if (isHome() && !editing) { renderHome(); if (S.name) $('#greet').textContent = greeting(); if (S.tab === 'Overview') renderView(); } }, 60e3);
 desk.hasKey().then(k => { hasKey = k; if (['AI to do', 'CVs'].includes(S.tab)) renderView(); pump(); });
 tickClock(); setInterval(tickClock, 5000); save();

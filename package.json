@@ -5,18 +5,20 @@
  "description": "A calm planner that lives on your desktop background",
  "main": "boot.js",
  "scripts": {
-  "build": "node build/make.mjs"
+  "build": "node build/make.mjs",
+  "phone": "node build/phone.mjs"
  },
  "author": "",
  "license": "UNLICENSED",
  "devDependencies": {
+  "@anthropic-ai/sdk": "^1.25.0",
   "@electron/packager": "^20.3.1",
   "electron": "^45.8.2",
   "esbuild": "^0.28.2",
+  "ical.js": "^2.2.1",
   "koffi": "^3.5.1",
-  "@anthropic-ai/sdk": "^1.25.0",
-  "ical.js": "^2.2.1"
+  "qrcode": "^1.5.4"
  },
  "updates": "https://raw.githubusercontent.com/robyndigital-beep/RobynsAgende/main/release/",
- "deskBuild": 3
+ "deskBuild": 4
 }
