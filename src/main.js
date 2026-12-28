@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, clipboard, dialog, globalShortcut, safeStorage, ipcMain, nativeImage, screen, shell } = require('electron');
 const fs = require('fs'), path = require('path');
 const tidy = require('./tidy'), duplicates = require('./duplicates'), assistant = require('./assistant');
-const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates');
+const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates'), cvfile = require('./cvfile');
 const boot = globalThis.deskBoot;
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
 const SHORTCUT = 'CommandOrControl+Alt+P';
@@ -218,6 +218,22 @@ ipcMain.handle('mail-inbox', async (_, names) => {
   try { const boxes = await mail.inbox(names); return boxes ? { boxes } : { closed: true }; } catch (e) { return mailFail(e); }
 });
 ipcMain.handle('mail-open', (_, id) => id ? shell.openExternal(`message://${encodeURIComponent(`<${id}>`)}`) : shell.openPath('/System/Applications/Mail.app'));
+/* ---------- CVs ---------- */
+const NO_KEY = { error: 'Connect Claude in Settings first.' };
+ipcMain.handle('cv-write', (_, req) => { const key = readKey(); return key ? assistant.writeCv(key, req) : NO_KEY; });
+ipcMain.handle('cv-import', async () => {
+  const key = readKey(); if (!key) return NO_KEY;
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'PDF', extensions: ['pdf'] }], buttonLabel: 'Use this' });
+  if (r.canceled || !r.filePaths[0]) return {};
+  const pdf = fs.readFileSync(r.filePaths[0]);
+  if (pdf.length > 10e6 || pdf.subarray(0, 5).toString() !== '%PDF-') return { error: 'Choose a PDF smaller than 10 MB.' };
+  return assistant.readCv(key, pdf.toString('base64'));
+});
+ipcMain.handle('cv-save', (_, req) => cvfile.save(req));
+ipcMain.handle('cv-open', (_, f) => cvfile.open(f));
+ipcMain.handle('cv-show', (_, f) => cvfile.show(f));
+ipcMain.handle('cv-bin', (_, f) => cvfile.bin(f));
+
 /* ---------- updates ---------- */
 async function checkUpdates() {
   const s = await updates.check();

@@ -34,7 +34,7 @@ for (const n of S.notes) if (n.area == null) n.area = { Business: 'Business', St
 if (S.area === 'Study') S.area = 'University';
 if (S.area !== 'Home' && !AREAS.includes(S.area)) S.area = 'Home';
 const isHome = () => S.area === 'Home';
-const tabs = () => [isHome() ? 'Overview' : 'Email', 'Calendar', 'Goals', 'Steps', 'AI to do', 'Notes'];
+const tabs = () => [isHome() ? 'Overview' : 'Email', 'Calendar', 'Goals', 'Steps', 'AI to do', 'CVs', 'Notes'];
 const coverOf = a => a in S.profiles ? S.profiles[a].cover : S.cover;
 const mark = a => h('i', { className: 'mark', 'data-cover': coverOf(a) });
 const inArea = x => isHome() || !x.area || x.area === S.area; // goals, notes and jobs without a profile show everywhere
@@ -202,6 +202,7 @@ const views = {
       })];
   },
   Steps: stepsView,
+  CVs: cvView,
   'AI to do': aiView,
   Notes: () => {
     const mine = S.notes.filter(inArea), n = mine.find(x => x.id === note) || mine[0]; note = n?.id;
@@ -230,7 +231,7 @@ function monthView() {
 let monthShift = 0;
 function renderView() {
   if (!tabs().includes(S.tab)) S.tab = tabs()[['Overview', 'Email'].includes(S.tab) ? 0 : S.tab === 'Week' ? 1 : 0];
-  const wide = S.tab === 'Steps', v = $(wide ? '#steps' : '#view'), top = v.scrollTop;
+  const wide = ['Steps', 'CVs'].includes(S.tab), v = $(wide ? '#steps' : '#view'), top = v.scrollTop;
   $('#steps').hidden = !wide; for (const x of ['.left', '.right']) $(x).hidden = wide;
   $(wide ? '#view' : '#steps').replaceChildren();
   // Keep half-typed text and the cursor when the page refreshes by itself.
@@ -521,6 +522,7 @@ $('#quick').addEventListener('submit', e => { e.preventDefault(); const i = $('#
 desk.onCalendar(c => { cal = c; renderDate(); if (!editing) { renderLists(); if (['Overview', 'Calendar'].includes(S.tab)) renderView(); } });
 desk.onInsets(i => { for (const s of ['left', 'right', 'bottom']) { const p = 'padding' + s[0].toUpperCase() + s.slice(1); document.body.style[p] = ''; if (i[s]) document.body.style[p] = parseFloat(getComputedStyle(document.body)[p]) + i[s] + 'px'; } });
 for (const j of S.jobs) if (j.status === 'working') j.status = 'waiting'; // closed part-way through
+cvStart();
 render(); desk.getCalendar().then(c => { cal = c; render(); }); refreshMail(); setInterval(refreshMail, 5 * 60e3);
 setInterval(() => { if (isHome() && !editing) { renderHome(); if (S.tab === 'Overview') renderView(); } }, 60e3);
 desk.hasKey().then(k => { hasKey = k; refreshAi(); pump(); });
