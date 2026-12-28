@@ -1,0 +1,13 @@
+/* Everything about the look lives here: fonts, paper, and the cover colours. */
+@font-face{font-family:Display;src:url(fonts/cormorant-garamond-latin-400-normal.woff2);font-weight:400}
+@font-face{font-family:Display;src:url(fonts/cormorant-garamond-latin-500-normal.woff2);font-weight:500}
+@font-face{font-family:Display;src:url(fonts/cormorant-garamond-latin-400-italic.woff2);font-weight:400;font-style:italic}
+@font-face{font-family:Text;src:url(fonts/jost-latin-400-normal.woff2);font-weight:400}
+@font-face{font-family:Text;src:url(fonts/jost-latin-500-normal.woff2);font-weight:500}
+:root{--paper:#fbfaf8;--ink:#26211f;--soft:#6e6562;--line:#dfd9d5;--display:Display,serif;--text:Text,sans-serif;
+  --cover:#5a2230;--cover-ink:#f7e9e7;--accent:#8a3246;--wash:#f3e6e6}
+[data-cover=oxblood]{--cover:#5a2230;--cover-ink:#f7e9e7;--accent:#8a3246;--wash:#f3e6e6}
+[data-cover=sage]{--cover:#4c5a49;--cover-ink:#eef2ea;--accent:#53694e;--wash:#e8eee4}
+[data-cover=navy]{--cover:#1f2c42;--cover-ink:#e9eef6;--accent:#2f4a78;--wash:#e5ebf4}
+[data-cover=blush]{--cover:#dcb9b4;--cover-ink:#3d2422;--accent:#97504c;--wash:#f7e9e6}
+[data-cover=black]{--cover:#1d1b1b;--cover-ink:#f0edeb;--accent:#26211f;--wash:#eceae8}

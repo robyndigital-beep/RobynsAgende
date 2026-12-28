@@ -1,0 +1,22 @@
+{
+ "name": "desk-planner",
+ "productName": "Desk Planner",
+ "version": "1.4.0",
+ "description": "A calm planner that lives on your desktop background",
+ "main": "boot.js",
+ "scripts": {
+  "build": "node build/make.mjs"
+ },
+ "author": "",
+ "license": "UNLICENSED",
+ "devDependencies": {
+  "@electron/packager": "^20.3.1",
+  "electron": "^45.8.2",
+  "esbuild": "^0.28.2",
+  "koffi": "^3.5.1",
+  "@anthropic-ai/sdk": "^1.25.0",
+  "ical.js": "^2.2.1"
+ },
+ "updates": "",
+ "deskBuild": 1
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'">
+<title>Desk Planner</title>
+<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="app.css"></head>
+<body>
+<aside>
+  <div>
+    <p id="weekday"></p><p id="daynum"></p><p id="month"></p>
+    <p id="clock"></p>
+  </div>
+  <div id="cal"></div>
+  <nav aria-label="Folders">
+    <h2>Folders</h2>
+    <button data-open="Desktop">Desktop</button><button data-open="Documents">Documents</button>
+    <button data-open="Downloads">Downloads</button><button data-open="Pictures">Pictures</button>
+  </nav>
+  <div id="update" role="status" hidden></div>
+  <div class="foot"><button id="tidyBtn" class="solid">Tidy my files</button><button id="setBtn">Settings</button></div>
+</aside>
+<main>
+  <section class="page left">
+    <label class="focus"><span>Today's focus</span><input id="focus" maxlength="90" placeholder="The one thing that matters most today"></label>
+    <div id="home">
+      <h1>Today</h1><ul id="agenda"></ul>
+      <h1>Needs doing</h1>
+      <form id="quick"><input maxlength="200" placeholder="Add something important" aria-label="Add something important"><select aria-label="For"></select><button aria-label="Add">+</button></form>
+      <ul id="important"></ul>
+    </div>
+    <div class="lists">
+      <section><h1>Needs to be done</h1><form data-list="must"><input maxlength="200" placeholder="Add something that can't wait" aria-label="Add to Needs to be done"><button aria-label="Add">+</button></form><ul id="must"></ul></section>
+      <section><h1>To do</h1><form data-list="todo"><input maxlength="200" placeholder="Add a task" aria-label="Add to To do"><button aria-label="Add">+</button></form><ul id="todo"></ul></section>
+    </div>
+  </section>
+  <section class="page right"><div id="view"></div></section>
+  <div id="areas" role="group" aria-label="Profile"></div>
+  <div id="tabs" role="tablist"></div>
+</main>
+<dialog id="dlg"></dialog>
+<script src="app.js"></script>
+</body></html>
