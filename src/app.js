@@ -16,7 +16,7 @@ const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Da
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const monday = d => addDays(d, -((d.getDay() + 6) % 7));
 const fmt = (d, o) => d.toLocaleDateString('en-GB', o);
-const gbp = n => '£' + Number(n).toLocaleString('en-GB', { maximumFractionDigits: 2 });
+const gbp = n => '£' + Number(n).toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(+n) ? 0 : 2, maximumFractionDigits: 2 });
 const AREAS = ['Business', 'University', 'Personal'];
 const COVERS = { oxblood: 'Oxblood', sage: 'Sage', navy: 'Navy', blush: 'Blush', black: 'Black' };
 
@@ -34,7 +34,7 @@ for (const n of S.notes) if (n.area == null) n.area = { Business: 'Business', St
 if (S.area === 'Study') S.area = 'University';
 if (S.area !== 'Home' && !AREAS.includes(S.area)) S.area = 'Home';
 const isHome = () => S.area === 'Home';
-const tabs = () => [isHome() ? 'Overview' : 'Email', 'Calendar', 'Goals', 'AI to do', 'Notes'];
+const tabs = () => [isHome() ? 'Overview' : 'Email', 'Calendar', 'Goals', 'Steps', 'AI to do', 'Notes'];
 const coverOf = a => a in S.profiles ? S.profiles[a].cover : S.cover;
 const mark = a => h('i', { className: 'mark', 'data-cover': coverOf(a) });
 const inArea = x => isHome() || !x.area || x.area === S.area; // goals, notes and jobs without a profile show everywhere
@@ -62,7 +62,7 @@ function dueLabel(t) {
 function taskRow(t, where) {
   if (editing === where + t.id) return taskEditor(t);
   const goal = S.goals.find(g => g.id === t.goal);
-  const bits = [where === 'week' ? null : dueLabel(t), isHome() && [mark(t.area), t.area], goal?.name].filter(Boolean);
+  const bits = [where === 'week' ? null : dueLabel(t), isHome() && [mark(t.area), t.area], where !== 'steps' && goal?.name].filter(Boolean);
   return h('li', { className: 'task' + (t.done ? ' done' : '') },
     h('button', { className: 'tick', role: 'checkbox', 'aria-checked': String(!!t.done), 'aria-label': t.text,
       onclick: () => { t.done = t.done ? '' : today; save(); render(); } }),
@@ -174,11 +174,12 @@ function goalRow(g) {
     h('div', { className: 'row' }, h('button', { className: 'name', title: 'Click to edit', onclick: () => { editGoal = g.id; render(); $('#view .edit input').focus(); } }, g.name),
       h('span', { className: 'num' }, g.target ? `${gbp(g.saved)} of ${gbp(g.target)}` : linked.length ? `${done} of ${linked.length} done` : '')),
     svg, h('p', {}, next ? 'Next step: ' + next.text : linked.length ? 'Every step ticked off. Add the next one.' : 'No steps yet. Add one below.'),
+    h('button', { className: 'plain', onclick: () => openSteps(g) }, 'See my steps'),
     addForm('Add a step towards this', v => addTask(v, { goal: g.id, area: g.area || here() || 'Personal' })));
 }
 function addForm(placeholder, fn) {
   const i = h('input', { placeholder, 'aria-label': placeholder, maxLength: 200 });
-  return h('form', { onsubmit: e => { e.preventDefault(); const v = i.value; i.value = ''; fn(v); [...document.querySelectorAll('#view form input')].find(x => x.placeholder === placeholder)?.focus(); } }, i, h('button', { 'aria-label': 'Add' }, '+'));
+  return h('form', { onsubmit: e => { e.preventDefault(); const v = i.value; i.value = ''; fn(v); [...document.querySelectorAll('#view form input, #steps form input')].find(x => x.placeholder === placeholder)?.focus(); } }, i, h('button', { 'aria-label': 'Add' }, '+'));
 }
 const views = {
   Goals: () => [h('h1', {}, 'Goals'),
@@ -200,6 +201,7 @@ const views = {
             addForm('Add for ' + fmt(d, { weekday: 'long' }), v => addTask(v, { due: k }))));
       })];
   },
+  Steps: stepsView,
   'AI to do': aiView,
   Notes: () => {
     const mine = S.notes.filter(inArea), n = mine.find(x => x.id === note) || mine[0]; note = n?.id;
@@ -228,7 +230,9 @@ function monthView() {
 let monthShift = 0;
 function renderView() {
   if (!tabs().includes(S.tab)) S.tab = tabs()[['Overview', 'Email'].includes(S.tab) ? 0 : S.tab === 'Week' ? 1 : 0];
-  const v = $('#view'), top = v.scrollTop;
+  const wide = S.tab === 'Steps', v = $(wide ? '#steps' : '#view'), top = v.scrollTop;
+  $('#steps').hidden = !wide; for (const x of ['.left', '.right']) $(x).hidden = wide;
+  $(wide ? '#view' : '#steps').replaceChildren();
   // Keep half-typed text and the cursor when the page refreshes by itself.
   const fields = () => [...v.querySelectorAll('form input')], kept = fields().map(f => [f.placeholder, f.value, f === document.activeElement]);
   v.replaceChildren(...views[S.tab]()); v.scrollTop = top;
@@ -236,11 +240,76 @@ function renderView() {
   $('#tabs').replaceChildren(...tabs().map(t => h('button', { role: 'tab', 'aria-selected': String(S.tab === t), onclick: () => { S.tab = t; editing = editGoal = null; save(); render(); } }, t)));
 }
 
+/* ---------- Steps: one goal, the money, and the way there ---------- */
+function openSteps(g) { S.stepsGoal = g.id; S.tab = 'Steps'; save(); render(); }
+// Round-number stops on the way to the target: 1, 2.5, 5, 10, 25...
+function milestones(target) {
+  const out = [];
+  for (let p = 1; p < target; p *= 10) for (const m of [1, 2.5, 5]) if (p * m >= 5 && p * m < target * 0.9) out.push(p * m);
+  return [...out.slice(-7), target];
+}
+const short = n => n >= 1e6 ? '£' + +(n / 1e6).toFixed(2) + 'm' : n >= 1e4 ? '£' + +(n / 1e3).toFixed(1) + 'k' : gbp(n);
+const money = s => { const n = parseFloat(String(s).replace(/[£,\s]/g, '')); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+const monthsTo = k => Math.max(1, Math.round((fromKey(k) - fromKey(today)) / 864e5 / 30.44));
+function stairs(steps) { // steps: [{ top, label, fill 0..1 }]
+  const now = steps.findIndex(s => s.fill < 1);
+  return h('ol', { className: 'stairs' }, steps.map((s, i) => {
+    const block = h('div', { className: 'block' }, h('div', { className: 'fill' })), li = h('li', { className: s.fill >= 1 ? 'reached' : i === now ? 'next' : '' },
+      h('span', { className: 'cap' }, i === now && h('em', {}, 'Next step'), h('b', {}, s.top), s.label && h('small', {}, s.label)), block);
+    block.style.height = 14 + 62 * (i + 1) / steps.length + '%'; block.firstChild.style.height = Math.max(0, Math.min(1, s.fill)) * 100 + '%';
+    return li;
+  }));
+}
+function savingsBox(g) {
+  const log = g.log ||= [];
+  const set = v => { const n = money(v); if (n > 0) { g.target = n; save(); render(); } };
+  if (!g.target) return h('section', {}, h('h1', {}, 'Is this about money?'), h('p', { className: 'soft' }, 'Add an amount and this page will track your savings towards it.'), addForm('Amount to reach, in pounds', set));
+  return h('section', {}, h('h1', {}, 'My savings'),
+    addForm(log.length || g.saved ? 'Add an amount I saved, in pounds' : 'How much have I saved so far?', v => {
+      const n = money(v); if (!n) return;
+      const change = Math.max(n, -g.saved); g.saved = Math.round((g.saved + change) * 100) / 100; log.push({ d: today, n: change }); save(); render();
+    }),
+    h('ul', {}, log.slice(-4).reverse().map(x => h('li', { className: 'saving' }, h('span', {}, fmt(fromKey(x.d), { day: 'numeric', month: 'short', year: 'numeric' })), h('b', {}, (x.n > 0 ? '+' : '−') + gbp(Math.abs(x.n))),
+      h('button', { className: 'plain', 'aria-label': `Undo ${gbp(x.n)}`, onclick: () => { g.saved = Math.max(0, Math.round((g.saved - x.n) * 100) / 100); log.splice(log.indexOf(x), 1); save(); render(); } }, 'Undo')))),
+    h('p', { className: 'soft' }, 'Taken money out? Type it with a minus, like -50.'));
+}
+function takesBox(g) {
+  if (!g.target) return null;
+  const left = Math.max(0, g.target - g.saved), next = milestones(g.target).find(m => m > g.saved), log = g.log || [];
+  if (!left) return h('section', {}, h('h1', {}, 'You did it'), h('p', {}, `You have reached ${gbp(g.target)}.`));
+  const days = log.length > 1 ? (fromKey(today) - fromKey(log[0].d)) / 864e5 : 0, pace = days >= 28 ? log.slice(1).reduce((a, x) => a + x.n, 0) / (days / 30.44) : 0;
+  const m = g.by && g.by > today ? monthsTo(g.by) : 0, at = pace > 0 ? left / pace : 0;
+  return h('section', {}, h('h1', {}, 'What it takes'),
+    h('p', {}, h('b', {}, gbp(next - g.saved)), ` more to reach ${gbp(next)}`), next !== g.target && h('p', {}, h('b', {}, gbp(left)), ` more to reach ${gbp(g.target)}`),
+    h('label', { className: 'by' }, 'I want to get there by', h('input', { type: 'date', value: g.by || '', min: today, onchange: e => { g.by = e.target.value; save(); renderView(); } })),
+    m > 0 && h('p', {}, h('b', {}, gbp(Math.ceil(left / m))), ` a month for ${m >= 24 ? Math.round(m / 12) + ' years' : m + (m === 1 ? ' month' : ' months')}, before any interest or growth`),
+    at > 0 && h('p', {}, `At your pace so far, ${gbp(Math.round(pace))} a month, it would take ${at > 1200 ? 'over 100 years' : at >= 24 ? Math.round(at / 12) + ' years' : Math.ceil(at) + ' months'}.`));
+}
+function stepsView() {
+  const goals = S.goals.filter(inArea), g = goals.find(x => x.id === S.stepsGoal) || goals[0];
+  if (!g) return [h('h1', {}, 'Steps'), h('p', { className: 'empty' }, 'Add a goal first and its steps will show here.'), h('div', {}, h('button', { className: 'btn', onclick: () => { S.tab = 'Goals'; save(); render(); } }, 'Add a goal'))];
+  const tasks = S.tasks.filter(t => t.goal === g.id), done = tasks.filter(t => t.done).length, ordered = [...tasks].sort((a, b) => !!b.done - !!a.done);
+  const pct = g.target ? g.saved / g.target * 100 : tasks.length ? done / tasks.length * 100 : 0;
+  let from = 0;
+  const climb = g.target ? milestones(g.target).map(m => { const s = { top: short(m), fill: (g.saved - from) / (m - from) }; from = m; return s; })
+    : ordered.slice(Math.max(0, Math.min(done - 2, ordered.length - 7))).slice(0, 7).map(t => ({ top: '', label: t.text, fill: t.done ? 1 : 0 }));
+  const ask = () => { S.tab = 'AI to do'; addJob(`Give me the steps to reach my goal: ${g.name}.` + (g.target ? ` I have ${gbp(g.saved)} of ${gbp(g.target)}${g.by ? `, and want to get there by ${fmt(fromKey(g.by), { month: 'long', year: 'numeric' })}` : ''}.` : '') + (tasks.length ? ` Already on my list: ${tasks.map(t => t.text).join('; ')}.` : ''), { goal: g.id, area: g.area || here() }); render(); };
+  return [
+    goals.length > 1 && h('div', { className: 'chips' }, goals.map(x => h('button', { 'aria-pressed': String(x === g), onclick: () => openSteps(x) }, x.name))),
+    h('div', { className: 'row goalhead' }, h('h1', {}, g.name), h('p', {}, g.target ? [h('b', {}, gbp(g.saved)), ` of ${gbp(g.target)}`] : [h('b', {}, String(done)), ` of ${tasks.length} steps`], ` (${pct > 0 && pct < 10 ? pct.toFixed(1) : Math.floor(pct)}%)`)),
+    climb.length ? stairs(climb) : h('p', { className: 'empty' }, 'Add your first step below and the staircase will start to build.'),
+    h('div', { className: 'under' }, savingsBox(g), takesBox(g),
+      h('section', {}, h('h1', {}, 'My steps'), addForm('Add a step', v => addTask(v, { goal: g.id, area: g.area || here() || 'Personal' })),
+        h('ul', {}, tasks.length ? [...tasks].sort((a, b) => !!a.done - !!b.done || byDue(a, b)).map(t => taskRow(t, 'steps')) : h('li', { className: 'empty' }, 'What needs to happen first?')),
+        h('button', { className: 'plain', onclick: ask }, 'Ask Claude for steps'))),
+  ].filter(Boolean);
+}
+
 /* ---------- AI to do ---------- */
 let hasKey = false, openJob = null, working = false;
-function addJob(text) {
+function addJob(text, extra) {
   if (!text.trim()) return;
-  S.jobs.push({ id: id(), text: text.trim(), status: 'waiting', area: here(), turns: [], result: null });
+  S.jobs.push({ id: id(), text: text.trim(), status: 'waiting', area: here(), turns: [], result: null, ...extra });
   save(); renderView(); pump();
 }
 async function pump() { // one job at a time, in order
@@ -275,6 +344,12 @@ function jobRow(j) {
           h('div', { className: 'row' },
             h('button', { className: 'btn', onclick: async e => { const b = e.target; if (!await desk.openEmail(r.email, S.profiles[j.area]?.mail?.address)) flash(b, 'Copied. Paste it into the email.'); } }, 'Open in my email'),
             h('button', { className: 'plain', onclick: e => { desk.copy(r.email.body); flash(e.target, 'Copied'); } }, 'Copy text'))),
+        r.steps?.length > 0 && h('ol', {}, r.steps.map(x => h('li', {}, x))),
+        r.steps?.length > 0 && S.goals.some(g => g.id === j.goal) && (j.added ? h('small', {}, 'Added to your goal.') : h('button', { className: 'btn', onclick: () => {
+          const g = S.goals.find(x => x.id === j.goal);
+          for (const text of r.steps) S.tasks.push({ id: id(), text: text.slice(0, 200), list: 'todo', area: g.area || here() || 'Personal', goal: g.id, due: '', done: '' });
+          j.added = true; openSteps(g);
+        } }, `Add these ${r.steps.length} steps to my goal`)),
         r.links?.length > 0 && h('ul', {}, r.links.map(l => h('li', {}, h('button', { className: 'plain link', title: l.url, onclick: () => desk.openLink(l.url) }, l.title), h('small', {}, ' ' + new URL(l.url).hostname.replace(/^www\./, ''))))),
         j.status === 'failed' ? h('button', { className: 'btn', onclick: () => { j.status = 'waiting'; save(); renderView(); pump(); } }, 'Try again')
           : addForm(j.status === 'question' ? 'Type your answer' : 'Ask for a change', v => reply(j, v))],

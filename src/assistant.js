@@ -7,7 +7,7 @@ const FINISH = {
   strict: true,
   input_schema: {
     type: 'object', additionalProperties: false,
-    required: ['status', 'text', 'email', 'links'],
+    required: ['status', 'text', 'email', 'links', 'steps'],
     properties: {
       status: { type: 'string', enum: ['done', 'question'], description: 'Use "question" only when the job cannot sensibly be done without an answer from the user.' },
       text: { type: 'string', description: 'The answer, or the one question to ask. Plain text with line breaks, no markdown. For an email job, a single short line about the draft.' },
@@ -19,6 +19,7 @@ const FINISH = {
           subject: { type: 'string' }, body: { type: 'string' },
         },
       },
+      steps: { type: 'array', items: { type: 'string' }, description: 'Only when asked for steps towards a goal: 5 to 8 short actions in order, each starting with a verb and small enough to tick off. Otherwise empty.' },
       links: {
         type: 'array', description: 'Pages you actually opened or found that the user will want, such as booking pages. Can be empty.',
         items: { type: 'object', additionalProperties: false, required: ['title', 'url'], properties: { title: { type: 'string' }, url: { type: 'string' } } },
@@ -65,7 +66,7 @@ function readResult(res) {
   if (call) {
     const i = call.input || {}, e = i.email || {};
     return {
-      status: i.status === 'question' ? 'question' : 'done', text: str(i.text),
+      status: i.status === 'question' ? 'question' : 'done', text: str(i.text), steps: (Array.isArray(i.steps) ? i.steps : []).filter(x => typeof x === 'string' && x.trim()).slice(0, 12),
       email: str(e.body) ? { to: str(e.to), subject: str(e.subject), body: str(e.body) } : null,
       links: (Array.isArray(i.links) ? i.links : []).filter(l => /^https?:\/\//i.test(str(l?.url))).map(l => ({ title: str(l.title) || l.url, url: l.url })),
     };

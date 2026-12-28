@@ -159,3 +159,21 @@ nav{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}nav h2{grid-column:1/-
 #update{border:1px solid color-mix(in srgb,var(--cover-ink) 45%,transparent);border-radius:3px;padding:10px 12px;font-size:14px;margin-top:auto}
 #update button{text-decoration:underline;text-underline-offset:3px;font-weight:500;padding:4px 0 0}
 #update:not([hidden])+.foot{margin-top:0}
+#steps{grid-column:1/-1;border-radius:5px;overflow:auto;scrollbar-width:thin}
+#steps>.chips{margin:0 0 10px -4px}
+.goalhead{align-items:baseline}.goalhead h1{font-size:clamp(34px,3.4vw,50px);font-weight:400;font-variant-numeric:lining-nums}
+.goalhead p{white-space:nowrap}.goalhead b{font:400 30px/1 var(--display);font-variant-numeric:lining-nums;color:var(--accent)}
+.stairs{list-style:none;padding:0;display:flex;height:clamp(190px,31vh,330px);margin:0 0 22px;border-bottom:1px solid var(--ink);flex:none}
+.stairs li{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+.cap{padding:0 8px 6px 0}.cap b{display:block;font:400 23px/1.1 var(--display);font-variant-numeric:lining-nums;color:var(--soft)}
+.cap small{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;line-height:1.3}
+.cap em{font:italic 400 17px/1.2 var(--display);color:var(--accent)}
+.reached .cap b,.next .cap b{color:var(--ink)}
+.block{background:var(--wash);border-top:2px solid var(--accent);display:flex;align-items:flex-end;flex:none}
+.stairs li:not(.reached):not(.next) .block{border-top-color:var(--line)}
+.fill{width:100%;background:var(--accent)}
+.under{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:clamp(24px,3vw,48px)}
+.under section>p{margin-top:9px}.under section>p b{font-weight:500;font-variant-numeric:tabular-nums}
+.saving{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.saving b{font-weight:500}.saving .plain{font-size:13.5px;color:var(--soft);padding:0}
+.by{display:block;margin-top:12px}.by input{display:block;border-bottom:1px solid var(--line);padding:5px 0}
+.result ol{padding-left:20px}
