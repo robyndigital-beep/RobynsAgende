@@ -31,15 +31,18 @@ function infoPage() {
     const b = e.target; b.disabled = true; msg.textContent = 'Choose the PDF. Claude then takes a minute to read it.';
     const r = await desk.importCv(); b.disabled = false;
     if (r.error) { msg.textContent = r.error; return; } if (!r.data) { msg.textContent = ''; return; }
+    fill(r.data);
+  };
+  const fill = data => {
     // Add to what is there; never replace something already typed.
-    for (const k of ['name', 'email', 'phone', 'town', 'linkedin', 'about', 'skills', 'extra']) o[k] ||= r.data[k] || '';
+    for (const k of ['name', 'email', 'phone', 'town', 'linkedin', 'about', 'skills', 'extra']) o[k] ||= data[k] || '';
     const same = (a, b) => (a.what + a.where).toLowerCase().trim() === (b.what + b.where).toLowerCase().trim();
-    let n = 0; for (const k of ['education', 'experience']) for (const x of r.data[k] || []) if (!o[k].some(y => same(x, y))) { o[k].push(x); n++; }
+    let n = 0; for (const k of ['education', 'experience']) for (const x of data[k] || []) if (!o[k].some(y => same(x, y))) { o[k].push(x); n++; }
     save(); cvNote = `Added ${n} ${n === 1 ? 'entry' : 'entries'}. Check everything below is right.`; if (S.tab === 'CVs' && cvPage === 'info') renderView();
   };
   return [h('h1', {}, 'My information'), h('p', { className: 'soft' }, 'Fill this in once. Every CV is written only from what is here and your answers about the job.'),
     h('div', { className: 'import' }, h('p', {}, 'Bring it in from LinkedIn or an old CV. On your LinkedIn profile choose Resources or More, then Save to PDF. Claude reads the whole file, including any contact details in it.'),
-      h('div', { className: 'row' }, h('button', { className: 'btn', onclick: bring }, 'Choose PDF'), h('button', { className: 'plain', onclick: () => desk.openLink('https://www.linkedin.com/in/me/') }, 'Open my LinkedIn')), msg),
+      hasKey ? h('button', { className: 'btn', onclick: bring }, 'Choose PDF') : handBox('info', S.cvRef ||= id(), () => ({}), fill, 'paste it with Command + V, attach your PDF with the plus button'), h('div', {}, h('button', { className: 'plain', onclick: () => desk.openLink('https://www.linkedin.com/in/me/') }, 'Open my LinkedIn')), msg),
     h('section', {}, h('h2', {}, 'Contact details'), h('div', { className: 'pair' }, Object.entries(CV_FIELDS).map(([k, l]) => field(l, o, k)))),
     entryList('education', 'Education and qualifications', 'Add education or a qualification', [['Course or exams', 'A levels'], ['School, college or university', 'Name of school'], ['Grades and subjects', 'Biology B, PE A, Psychology B']]),
     entryList('experience', 'Experience', 'Add a job, placement or volunteering', [['Job title', 'Waitress'], ['Where', 'Name of employer'], ['What I did', 'Served up to 60 covers, handled the till, trained two new starters']]),
@@ -54,7 +57,6 @@ function jobPage() {
   const make = withClaude => {
     if (!S.cvInfo.name.trim() || !(S.cvInfo.education.length + S.cvInfo.experience.length)) { msg.textContent = 'Add your name and at least one job or qualification in My information first.'; return; }
     if (!j.role.trim() || !j.folder.trim()) { msg.textContent = 'Fill in the job title and the type of work.'; return; }
-    if (withClaude && !hasKey) { msg.textContent = 'Connect Claude in Settings first, or make a plain CV and edit it yourself.'; return; }
     const c = { id: id(), job: { ...j, folder: j.folder.trim(), role: j.role.trim(), company: j.company.trim() }, made: today, status: 'ready', doc: plainCv(), questions: [], file: '' };
     S.cvs.push(c); S.cvJob = { ...newJob(), folder: '' }; save(); cvOpen(c.id);
     withClaude ? askCv(c) : savePdf(c);
@@ -75,14 +77,21 @@ function plainCv() {
     { heading: 'Experience', entries: rows(o.experience) }, { heading: 'Education and qualifications', entries: rows(o.education) },
     { heading: 'Skills', entries: commas(o.skills).length ? block(commas(o.skills)) : [] }, { heading: 'More about me', entries: lines(o.extra).length ? block(lines(o.extra)) : [] }].filter(s => s.entries.length) };
 }
-async function askCv(c, change) {
-  c.status = 'writing'; c.error = ''; save(); cvRefresh(c);
+const cvReq = (c, change) => {
   const { education, experience, skills, extra, about } = S.cvInfo;
-  const r = await desk.writeCv({ info: { education, experience, skills, extra, about }, job: c.job, ...(change ? { change, current: { summary: c.doc.summary, sections: c.doc.sections } } : {}) }).catch(() => ({ error: 'Something went wrong. Try again.' }));
+  return { info: { education, experience, skills, extra, about }, job: c.job, ...(change ? { change, current: { summary: c.doc.summary, sections: c.doc.sections } } : {}) };
+};
+function useCv(c, data) {
+  c.before = c.written ? JSON.stringify(c.doc) : null; Object.assign(c.doc, { summary: data.summary, sections: data.sections });
+  c.questions = data.questions; c.status = 'ready'; c.written = true; save(); cvRefresh(c); savePdf(c);
+}
+async function askCv(c, change) {
+  if (!hasKey) { c.status = 'handoff'; c.change = change || ''; c.ref = id(); save(); cvRefresh(c); return; }
+  c.status = 'writing'; c.error = ''; save(); cvRefresh(c);
+  const r = await desk.writeCv(cvReq(c, change)).catch(() => ({ error: 'Something went wrong. Try again.' }));
   if (!S.cvs.includes(c)) return;
-  if (r.data) { c.before = c.written ? JSON.stringify(c.doc) : null; Object.assign(c.doc, { summary: r.data.summary, sections: r.data.sections }); c.questions = r.data.questions; c.status = 'ready'; c.written = true; }
-  else { c.status = 'failed'; c.error = r.error; c.retry = change || ''; }
-  save(); cvRefresh(c); if (r.data) savePdf(c);
+  if (r.data) return useCv(c, r.data);
+  c.status = 'failed'; c.error = r.error; c.retry = change || ''; save(); cvRefresh(c);
 }
 const cvRefresh = c => { if (S.tab !== 'CVs') return; if (cvPage === c.id) renderView(); else $('.cvlist')?.replaceWith(cvList()); };
 
@@ -119,20 +128,21 @@ function paper(c) {
     small('Add section', () => { d.sections.push({ heading: '', entries: [{ title: '', place: '', dates: '', bullets: [''] }] }); redraw(); }));
 }
 function editPage(c) {
-  const busy = c.status === 'writing';
-  return [h('div', { className: 'row' }, h('h1', {}, jobName(c.job)), h('div', { className: 'row' }, h('button', { className: 'btn', onclick: async () => { await savePdf(c); if (c.file) desk.openCv(c.file); } }, 'Open PDF'), h('button', { className: 'plain', onclick: () => desk.showCv(c.file) }, 'Show in folder'))),
-    h('p', { className: 'soft', id: 'cvState', role: 'status' }, busy ? 'Claude is writing this CV. You can use the rest of the planner while it works.' : savedText(c)),
+  const hand = c.status === 'handoff', busy = c.status === 'writing' || hand;
+  return [h('div', { className: 'row' }, h('h1', {}, jobName(c.job)), !busy && h('div', { className: 'row' }, h('button', { className: 'btn', onclick: async () => { await savePdf(c); if (c.file) desk.openCv(c.file); } }, 'Open PDF'), h('button', { className: 'plain', onclick: () => desk.showCv(c.file) }, 'Show in folder'))),
+    h('p', { className: 'soft', id: 'cvState', role: 'status' }, hand ? 'Use your normal Claude account to ' + (c.change ? `make this change: ${c.change}` : 'write this CV.') : busy ? 'Claude is writing this CV. You can use the rest of the planner while it works.' : savedText(c)),
+    hand && h('div', { className: 'import' }, handBox('cv', c.ref, () => cvReq(c, c.change), d => useCv(c, d)), h('button', { className: 'plain', onclick: () => { c.status = 'ready'; save(); renderView(); savePdf(c); } }, c.change ? 'Leave the CV as it is' : 'Use a plain CV instead')),
     c.status === 'failed' && h('div', { className: 'import' }, h('p', {}, c.error), h('div', {}, h('button', { className: 'btn', onclick: () => askCv(c, c.retry) }, 'Try again'))),
     !busy && c.questions.length > 0 && h('div', { className: 'import' }, h('p', {}, h('b', {}, 'Worth adding or checking')), h('ul', {}, c.questions.map(q => h('li', {}, q))), h('button', { className: 'plain', onclick: () => { c.questions = []; save(); renderView(); } }, 'Hide these')),
     !busy && h('p', { className: 'soft' }, 'Click any words below to change them. Press Enter for a new point.'), !busy && paper(c),
-    !busy && hasKey && addForm('Ask Claude for a change', v => { if (v.trim()) askCv(c, v.trim()); }),
+    !busy && addForm('Ask Claude for a change', v => { if (v.trim()) askCv(c, v.trim()); }),
     !busy && h('div', { className: 'row' }, c.before ? h('button', { className: 'plain', onclick: () => { c.doc = JSON.parse(c.before); c.before = null; changed(c); renderView(); } }, 'Undo Claude\'s last change') : h('span'),
       h('button', { className: 'plain', onclick: () => confirmBox(`Delete the CV for ${jobName(c.job)}? Its PDF goes to the bin.`, 'Delete CV', () => { S.cvs.splice(S.cvs.indexOf(c), 1); clearTimeout(cvTimers.get(c.id)); desk.binCv(c.file); save(); cvOpen('new'); }) }, 'Delete CV'))];
 }
 function cvList() {
   const link = (page, text, extra) => h('button', { 'aria-current': String(cvPage === page), onclick: () => cvOpen(page) }, text, extra);
   return h('div', { className: 'cvlist' }, h('h1', {}, 'CVs'), link('new', 'New CV'), link('info', 'My information'),
-    [...new Set(S.cvs.map(c => c.job.folder))].sort().map(f => [h('h2', {}, f), S.cvs.filter(c => c.job.folder === f).reverse().map(c => link(c.id, jobName(c.job), h('small', {}, c.status === 'writing' ? 'Claude is writing' : c.status === 'failed' ? 'Not finished' : fmt(fromKey(c.made), { day: 'numeric', month: 'short', year: 'numeric' }))))]));
+    [...new Set(S.cvs.map(c => c.job.folder))].sort().map(f => [h('h2', {}, f), S.cvs.filter(c => c.job.folder === f).reverse().map(c => link(c.id, jobName(c.job), h('small', {}, c.status === 'writing' ? 'Claude is writing' : c.status === 'handoff' ? "Waiting for Claude's answer" : c.status === 'failed' ? 'Not finished' : fmt(fromKey(c.made), { day: 'numeric', month: 'short', year: 'numeric' }))))]));
 }
 function cvView() {
   const c = S.cvs.find(x => x.id === cvPage);

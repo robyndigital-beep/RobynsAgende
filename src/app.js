@@ -308,18 +308,31 @@ function stepsView() {
 
 /* ---------- AI to do ---------- */
 let hasKey = false, openJob = null, working = false;
+// Two buttons that use the person's normal Claude account: take the request there, bring the answer back.
+function handBox(kind, ref, req, take, note) {
+  const msg = h('p', { role: 'status' });
+  return h('div', { className: 'hand' }, h('ol', {},
+    h('li', {}, h('button', { className: 'btn', onclick: async () => {
+      try { await desk.handOut(kind, ref, req()); msg.textContent = `Copied. In Claude, ${note || 'press Command + V to paste it'}, then send it.`; } catch { msg.textContent = 'Copied. Open claude.ai, paste it in and send it.'; }
+    } }, 'Copy request and open Claude')),
+    h('li', {}, "When Claude has answered, copy the box of code it gives you."),
+    h('li', {}, h('button', { className: 'btn', onclick: async () => { const r = await desk.handIn(kind, ref); if (r.error) msg.textContent = r.error; else take(r.data); } }, "Bring Claude's answer back"))), msg);
+}
+const aboutFor = job => [S.about, S.profiles[job.area]?.about].filter(Boolean).join('\n');
+function finishJob(job, r) { job.status = r.status; job.result = r; if (r.status === 'done') { job.done = today; openJob ??= job.id; } save(); refreshAi(); }
 function addJob(text, extra) {
   if (!text.trim()) return;
   S.jobs.push({ id: id(), text: text.trim(), status: 'waiting', area: here(), turns: [], result: null, ...extra });
+  if (!hasKey) openJob = S.jobs.at(-1).id;
   save(); renderView(); pump();
 }
 async function pump() { // one job at a time, in order
   const job = !working && hasKey && S.jobs.find(j => j.status === 'waiting');
   if (!job) return;
   working = true; job.status = 'working'; save(); refreshAi();
-  let r; try { r = await desk.runJob({ text: job.text, turns: job.turns }, [S.about, S.profiles[job.area]?.about].filter(Boolean).join('\n'), S.aiCalendar); } catch (e) { r = { status: 'failed', text: 'Something went wrong. Try again.' }; }
+  let r; try { r = await desk.runJob({ text: job.text, turns: job.turns }, aboutFor(job), S.aiCalendar); } catch (e) { r = { status: 'failed', text: 'Something went wrong. Try again.' }; }
   working = false;
-  if (S.jobs.includes(job)) { job.status = r.status; job.result = r; if (r.status === 'done') { job.done = today; openJob ??= job.id; } save(); refreshAi(); }
+  if (S.jobs.includes(job)) finishJob(job, r);
   pump();
 }
 const refreshAi = () => { if (S.tab === 'AI to do') renderView(); };
@@ -327,7 +340,7 @@ function reply(job, answer) {
   if (!answer.trim()) return;
   const e = job.result.email;
   job.turns.push({ reply: job.result.text + (e ? `\n\nTo: ${e.to}\nSubject: ${e.subject}\n\n${e.body}` : ''), answer: answer.trim() });
-  job.status = 'waiting'; save(); renderView(); pump();
+  job.status = 'waiting'; openJob = job.id; save(); renderView(); pump();
 }
 const NOTE = { waiting: 'Waiting for Claude', working: 'Claude is working on this', question: 'Claude has a question', failed: 'Not done' };
 function flash(button, text) { const old = button.textContent; button.textContent = text; setTimeout(() => { button.textContent = old; }, 4000); }
@@ -337,8 +350,9 @@ function jobRow(j) {
     h('div', { className: 'task' + (done ? ' done' : '') },
       h('span', { className: 'tick', role: 'img', 'aria-checked': String(done), 'aria-label': done ? 'Done' : 'Not done yet' }),
       h('button', { className: 'txt', 'aria-expanded': String(open), onclick: () => { openJob = openJob === j.id ? null : j.id; renderView(); } },
-        h('b', {}, j.text), h('small', {}, done ? (open ? 'Done by Claude' : 'Done by Claude. Click to see it.') : j.status === 'waiting' && !hasKey ? 'Waiting for your Claude key' : NOTE[j.status]))),
+        h('b', {}, j.text), h('small', {}, done ? (open ? 'Done by Claude' : 'Done by Claude. Click to see it.') : j.status === 'waiting' && !hasKey ? 'Click to do this with Claude' : NOTE[j.status]))),
     open && h('div', { className: 'result' },
+      j.status === 'waiting' && !hasKey && handBox('job', j.id, () => ({ job: { text: j.text, turns: j.turns }, about: aboutFor(j), withCalendar: S.aiCalendar }), r => finishJob(j, r)),
       r && j.status !== 'waiting' && j.status !== 'working' && [
         r.text && h('p', {}, r.text),
         r.email && h('div', { className: 'mail' }, h('p', {}, `To: ${r.email.to || '[add their address]'}\nSubject: ${r.email.subject}`), h('p', {}, r.email.body),
@@ -359,7 +373,7 @@ function jobRow(j) {
 function aiView() {
   const mine = S.jobs.filter(inArea), todo = mine.filter(j => j.status !== 'done'), done = mine.filter(j => j.status === 'done').reverse();
   return [h('h1', {}, 'AI to do'), addForm('Give Claude a job', addJob),
-    !hasKey && h('div', { className: 'edit' }, h('p', {}, 'Connect Claude once and it will start on this list by itself.'), h('button', { className: 'btn', onclick: () => openSettings() }, 'Connect Claude')),
+    !hasKey && h('div', { className: 'edit' }, h('p', {}, 'Add a job, then use the buttons under it to do it with your normal Claude account. With a paid Claude key, jobs are done by themselves.'), h('button', { className: 'plain', onclick: () => openSettings() }, 'Add a key')),
     h('ul', {}, todo.length ? todo.map(jobRow) : h('li', { className: 'empty' }, 'Try "Write an email asking Sam to meet on Tuesday" or "Find a quiet restaurant in London for a client lunch".')),
     done.length > 0 && h('h1', { className: 'sub' }, 'Done by Claude'), done.length > 0 && h('ul', {}, done.map(jobRow))].filter(Boolean);
 }
@@ -499,7 +513,7 @@ desk.onUpdate(s => {
     ...(s.state === 'ready' ? [h('button', { onclick: () => { desk.saveNow(S); desk.applyUpdate(); } }, 'Update now')] : []));
 });
 function claudeSettings() {
-  const msg = h('p', { role: 'status' }, hasKey ? 'Claude is connected.' : 'Paste a key from platform.claude.com. Claude charges your account for each job, so set a monthly limit there.');
+  const msg = h('p', { role: 'status' }, hasKey ? 'Claude is connected.' : 'You can use your normal Claude account without a key: each job has buttons for it. To have jobs done by themselves, paste a key from platform.claude.com. That is charged separately for each job, so set a monthly limit there.');
   const key = h('input', { type: 'password', placeholder: hasKey ? 'Paste a new key to replace it' : 'sk-ant-...', 'aria-label': 'Claude key', autocomplete: 'off' });
   return [h('h1', { className: 'sub' }, 'Claude'), msg,
     h('form', { onsubmit: e => { e.preventDefault(); const v = key.value; key.value = ''; if (v.trim()) saveKey(v, msg); } }, key, h('button', { className: 'wide' }, 'Connect')),
@@ -525,6 +539,6 @@ for (const j of S.jobs) if (j.status === 'working') j.status = 'waiting'; // clo
 cvStart();
 render(); desk.getCalendar().then(c => { cal = c; render(); }); refreshMail(); setInterval(refreshMail, 5 * 60e3);
 setInterval(() => { if (isHome() && !editing) { renderHome(); if (S.tab === 'Overview') renderView(); } }, 60e3);
-desk.hasKey().then(k => { hasKey = k; refreshAi(); pump(); });
+desk.hasKey().then(k => { hasKey = k; if (['AI to do', 'CVs'].includes(S.tab)) renderView(); pump(); });
 tickClock(); setInterval(tickClock, 5000); save();
 desk.ready();

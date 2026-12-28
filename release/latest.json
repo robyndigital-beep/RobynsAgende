@@ -1,6 +1,6 @@
 {
- "build": 1,
+ "build": 2,
  "shell": 1,
- "notes": "Steps page and CVs",
- "sha256": "0d5feb81abe4b6abaf0018c1e91163447e092014b3732c681a5d6b15ce563324"
+ "notes": "Use your normal Claude account for jobs and CVs, no key needed",
+ "sha256": "457091cabdb63b4184839a97548446bfac43f55ac72c74c2dd48ba36a8866a39"
 }

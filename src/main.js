@@ -151,6 +151,13 @@ ipcMain.handle('ai-run', (_, job, about, withCalendar) => {
   const key = readKey();
   return key ? assistant.run(key, job, about, withCalendar ? agendaText() : '') : { status: 'failed', text: 'Add your Claude key in Settings first.' };
 });
+// Without a key: copy the request, open the person's own Claude, and read the answer back when they ask.
+ipcMain.handle('hand-out', async (_, kind, ref, req) => {
+  if (!['job', 'cv', 'info'].includes(kind)) return;
+  clipboard.writeText(assistant.handOut(kind, ref, { ...req, agenda: req?.withCalendar ? agendaText() : '' }));
+  await shell.openExternal('https://claude.ai/new');
+});
+ipcMain.handle('hand-in', async (_, kind, ref) => assistant.handIn(kind, ref, String(await clipboard.readText()).slice(0, 500000)));
 ipcMain.handle('open-link', (_, url) => { if (/^https?:\/\//i.test(url)) return shell.openExternal(url); });
 ipcMain.handle('copy', (_, text) => clipboard.writeText(String(text)));
 ipcMain.handle('open-email', async (_, { to, subject, body }, from) => {
