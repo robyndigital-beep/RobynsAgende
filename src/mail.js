@@ -67,4 +67,4 @@ async function inbox(names, run = osa) {
   return boxes;
 }
 const draft = (e, from, run = osa) => run(DRAFT, [e.to, e.subject, e.body, from || '']);
-module.exports = { accounts, inbox, draft };
+module.exports = { accounts, inbox, draft, osa };

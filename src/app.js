@@ -23,7 +23,7 @@ const COVERS = { oxblood: 'Oxblood', emerald: 'Emerald', navy: 'Navy', black: 'B
 
 const S = Object.assign({
   name: '', off: [], tasks: [], jobs: [], about: '', focus: {}, cover: 'oxblood', tab: 'Overview', area: 'Home', calView: 'Week', aiCalendar: false, profiles: {},
-  goals: [],
+  goals: [], remind: { where: 'off', lead: 30, at: '09:00' },
   notes: AREAS.map(a => ({ id: id(), title: a, body: '', area: a })),
 }, desk.load() || {});
 // Bring planners from earlier versions up to date.
@@ -46,7 +46,7 @@ const inArea = x => !x.area || (isHome() ? on(x.area) : x.area === S.area); // g
 const here = () => isHome() ? '' : S.area;
 let editing = null, editGoal = null, week = monday(new Date()), note = S.notes[0]?.id, today = key(new Date());
 let timer;
-function save() { clearTimeout(timer); timer = setTimeout(() => { timer = null; desk.save(S); }, 250); }
+function save() { clearTimeout(timer); timer = setTimeout(() => { timer = null; desk.save(S); planReminders(); }, 250); }
 addEventListener('beforeunload', () => { if (timer) desk.saveNow(S); });
 
 /* ---------- tasks ---------- */
@@ -60,9 +60,10 @@ function addTask(text, extra) {
 function dueLabel(t) {
   if (!t.due) return null;
   if (t.due < today && !t.done) return h('span', { className: 'late' }, 'Overdue, ' + fmt(fromKey(t.due), { day: 'numeric', month: 'short' }));
-  if (t.due === today) return 'Today';
-  if (t.due === key(addDays(new Date(), 1))) return 'Tomorrow';
-  return fmt(fromKey(t.due), { weekday: 'short', day: 'numeric', month: 'short' });
+  const at = t.time ? ', ' + t.time : '';
+  if (t.due === today) return 'Today' + at;
+  if (t.due === key(addDays(new Date(), 1))) return 'Tomorrow' + at;
+  return fmt(fromKey(t.due), { weekday: 'short', day: 'numeric', month: 'short' }) + at;
 }
 function taskRow(t, where) {
   if (editing === where + t.id) return taskEditor(t);
@@ -86,6 +87,8 @@ function taskEditor(t) {
     h('label', {}, 'List', select(t.list, [['must', 'Needs to be done'], ['todo', 'To do']], v => { t.list = v; save(); })),
     h('label', {}, 'For', select(t.area, areas().map(a => [a, a]), v => { t.area = v; save(); })),
     h('label', {}, 'Day', h('input', { type: 'date', value: t.due, onchange: e => { t.due = e.target.value; save(); } })),
+    h('label', {}, 'Time', h('input', { type: 'time', value: t.time || '', onchange: e => { t.time = e.target.value; if (t.time) t.due ||= today; save(); render(); } })),
+    t.time && S.remind.where === 'off' && h('div', {}, h('button', { className: 'plain', onclick: () => openSettings() }, 'Turn on reminders to be alerted')),
     h('label', {}, 'Goal', select(t.goal, [['', 'None'], ...S.goals.map(g => [g.id, g.name])], v => { t.goal = v; save(); })),
     h('div', { className: 'row' }, h('button', { className: 'btn', onclick: close }, 'Done'),
       h('button', { className: 'plain', onclick: () => { S.tasks = S.tasks.filter(x => x !== t); close(); } }, 'Delete task')));
@@ -495,6 +498,7 @@ async function openSettings(page = 'General') {
     h('p', {}, 'Home cover'), covers(S.cover, k => { S.cover = k; openSettings(); }),
     h('label', { className: 'files' }, h('input', { type: 'checkbox', checked: on, onchange: async e => { e.target.checked = await desk.setLogin(e.target.checked); } }), ' Open when my laptop starts'),
     h('p', {}, `Press ${desk.mac ? 'Command + Option + P' : 'Ctrl + Alt + P'} to bring the planner in front of your other windows.`),
+    ...reminderSettings(),
     updateSettings(),
     ...claudeSettings(),
     ...feedbackSettings(),
@@ -562,7 +566,7 @@ desk.onCalendar(c => { cal = c; renderDate(); if (!editing) { renderLists(); if 
 desk.onInsets(i => { for (const s of ['left', 'right', 'bottom']) { const p = 'padding' + s[0].toUpperCase() + s.slice(1); document.body.style[p] = ''; if (i[s]) document.body.style[p] = parseFloat(getComputedStyle(document.body)[p]) + i[s] + 'px'; } });
 for (const j of S.jobs) if (j.status === 'working') j.status = 'waiting'; // closed part-way through
 cvStart(); welcome();
-render(); desk.getCalendar().then(c => { cal = c; render(); }); refreshMail(); setInterval(refreshMail, 5 * 60e3);
+render(); desk.getCalendar().then(c => { cal = c; calReady = true; render(); planReminders(); }); setInterval(planReminders, 10 * 60e3); refreshMail(); setInterval(refreshMail, 5 * 60e3);
 setInterval(() => { if (isHome() && !editing) { renderHome(); if (S.name) $('#greet').textContent = greeting(); if (S.tab === 'Overview') renderView(); } }, 60e3);
 desk.hasKey().then(k => { hasKey = k; if (['AI to do', 'CVs'].includes(S.tab)) renderView(); pump(); });
 tickClock(); setInterval(tickClock, 5000); save();

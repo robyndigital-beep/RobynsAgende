@@ -1,7 +1,7 @@
-const { app, BrowserWindow, Tray, Menu, clipboard, dialog, globalShortcut, safeStorage, ipcMain, nativeImage, screen, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, clipboard, dialog, globalShortcut, safeStorage, ipcMain, nativeImage, screen, shell } = require('electron');
 const fs = require('fs'), path = require('path');
 const tidy = require('./tidy'), duplicates = require('./duplicates'), assistant = require('./assistant');
-const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates'), cvfile = require('./cvfile'), peek = require('./peek');
+const calendar = require('./calendar'), mail = require('./mail'), updates = require('./updates'), cvfile = require('./cvfile'), peek = require('./peek'), remind = require('./remind');
 const boot = globalThis.deskBoot;
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
 const SHORTCUT = 'CommandOrControl+Alt+P';
@@ -183,6 +183,40 @@ ipcMain.handle('open-email', async (_, { to, subject, body }, from) => {
   shell.openExternal(fits ? full : base);
   return fits;
 });
+/* ---------- reminders ---------- */
+let want = [], where = 'off', syncing = null, again = null;
+function pop(title, body) {
+  const script = () => MAC && remind.osa('on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"\nend run', [title, body]).catch(e => log('notify', e.message));
+  if (!Notification.isSupported()) return script();
+  const n = new Notification({ title, body }); n.on('click', () => raise()); n.on('failed', (_, e) => { log('notify', e); script(); }); n.show();
+}
+function tickReminders() {
+  if (where !== 'laptop') return;
+  const shown = readJson('shown.json') || {}, now = remind.due(want, shown);
+  if (!now.length) return;
+  for (const x of now) shown[x.key + x.at] = x.at;
+  for (const k in shown) if (shown[k] < Date.now() - 864e5) delete shown[k];
+  writeJson('shown.json', shown);
+  for (const x of now.slice(0, 5)) pop(x.title, x.note);
+}
+const phoneOsa = process.env.DESK_OSA ? (s, a) => new Promise((ok, no) => require('child_process').execFile(process.env.DESK_OSA, a, (e, o) => e ? no(new Error('denied')) : ok(o))) : remind.osa;
+async function syncReminders(w, list, done) {
+  where = w; want = list; tickReminders();
+  const have = readJson('phone.json') || {};
+  if (w !== 'phone' && !Object.keys(have).length) return '';
+  try { await remind.toPhone(have, w === 'phone' ? list : [], done, phoneOsa, h => writeJson('phone.json', h)); return ''; }
+  catch (e) { log('reminders', e.message); return e.message === 'denied' ? 'Reminders access is off. Turn it on in System Settings > Privacy & Security > Automation > Desk Planner.' : 'Could not reach the Reminders app. Open Reminders, then try again.'; }
+}
+ipcMain.handle('remind', async (_, ...a) => { // one at a time; only the newest list matters
+  again = a; if (syncing) return syncing;
+  syncing = (async () => { let r = ''; while (again) { const x = again; again = null; r = await syncReminders(...x); } return r; })();
+  try { return await syncing; } finally { syncing = null; }
+});
+ipcMain.handle('remind-test', async (_, w) => {
+  if (w !== 'phone') { pop('AGENDE: Your reminders are working', ''); return ''; }
+  const at = Math.ceil(Date.now() / 6e4) * 6e4 + 6e4;
+  try { const h = {}; await remind.toPhone(h, [{ key: 'test', at, title: 'AGENDE: Your reminders are working', note: 'Tick this off.' }], [], phoneOsa); return h.test ? '' : 'failed'; } catch (e) { return e.message; }
+});
 /* ---------- calendars: links are private, so they are stored encrypted ---------- */
 const linkFile = () => file('calendars.dat');
 let links = [], events = {}, state = {};
@@ -276,7 +310,7 @@ function afterShown() {
   log('loading links');
   links = readLinks();
   win.webContents.send('calendar', calendarInfo());
-  refreshCalendars(); setInterval(refreshCalendars, 15 * 60e3);
+  refreshCalendars(); setInterval(refreshCalendars, 15 * 60e3); setInterval(tickReminders, 15e3);
   if (firstRun) { try { setLogin(true); } catch (e) { log('login item', e.message); } }
   log('started');
   checkUpdates(); setInterval(checkUpdates, 10 * 60e3);

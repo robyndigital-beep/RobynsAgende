@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('desk', {
   findDuplicates: () => r.invoke('dup-find'),
   removeDuplicates: p => r.invoke('dup-remove', p),
   peek: (how, f) => r.invoke('peek', how, f),
+  remind: (where, list, done) => r.invoke('remind', where, list, done),
+  remindTest: w => r.invoke('remind-test', w),
   suggest: s => r.invoke('suggest', s),
   onDupProgress: f => r.on('dup-progress', (_, n) => f(n)),
   hasKey: () => r.invoke('key-has'),
