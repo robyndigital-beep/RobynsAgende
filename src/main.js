@@ -248,6 +248,7 @@ async function checkUpdates() {
   if (!win.isDestroyed()) win.webContents.send('update', s);
   return { ...s, build: boot?.build };
 }
+ipcMain.handle('version', () => boot?.build ?? 0);
 ipcMain.handle('update-check', checkUpdates);
 ipcMain.handle('update-apply', () => { app.relaunch(); app.quit(); });
 ipcMain.once('page-ok', () => { boot?.confirm(); log('page ok'); });

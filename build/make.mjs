@@ -4,7 +4,7 @@ import fs from 'fs'; import path from 'path'; import zlib from 'zlib'; import cr
 const pkg = JSON.parse(fs.readFileSync('package.json')), n = pkg.deskBuild, out = 'stage/planner';
 fs.rmSync('stage', { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
 await build({ entryPoints: ['src/main.js'], outfile: `${out}/main.js`, bundle: true, platform: 'node', target: 'node22', external: ['electron', 'koffi'], logLevel: 'warning' });
-for (const f of ['index.html', 'app.css', 'theme.css', 'app.js', 'cv.js', 'preload.js', 'tray.png', 'fonts']) fs.cpSync(`src/${f}`, `${out}/${f}`, { recursive: true });
+for (const f of ['index.html', 'app.css', 'theme.css', 'app.js', 'cv.js', 'welcome.js', 'feedback.js', 'preload.js', 'tray.png', 'leather.png', 'fonts']) fs.cpSync(`src/${f}`, `${out}/${f}`, { recursive: true });
 fs.writeFileSync(`${out}/build.json`, JSON.stringify({ build: n }));
 fs.copyFileSync('src/boot.js', 'stage/boot.js');
 fs.writeFileSync('stage/package.json', JSON.stringify({ name: pkg.name, productName: pkg.productName, version: pkg.version, main: 'boot.js', updates: pkg.updates }));

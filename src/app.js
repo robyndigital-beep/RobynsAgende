@@ -18,10 +18,11 @@ const monday = d => addDays(d, -((d.getDay() + 6) % 7));
 const fmt = (d, o) => d.toLocaleDateString('en-GB', o);
 const gbp = n => '£' + Number(n).toLocaleString('en-GB', { minimumFractionDigits: Number.isInteger(+n) ? 0 : 2, maximumFractionDigits: 2 });
 const AREAS = ['Business', 'University', 'Personal'];
-const COVERS = { oxblood: 'Oxblood', sage: 'Sage', navy: 'Navy', blush: 'Blush', black: 'Black' };
+const PAGES = ['Calendar', 'Goals', 'Steps', 'AI to do', 'CVs', 'Notes'];
+const COVERS = { oxblood: 'Oxblood', emerald: 'Emerald', navy: 'Navy', black: 'Black', sage: 'Sage', camel: 'Camel', blush: 'Blush' };
 
 const S = Object.assign({
-  tasks: [], jobs: [], about: '', focus: {}, cover: 'oxblood', tab: 'Overview', area: 'Home', calView: 'Week', aiCalendar: false, profiles: {},
+  name: '', off: [], tasks: [], jobs: [], about: '', focus: {}, cover: 'oxblood', tab: 'Overview', area: 'Home', calView: 'Week', aiCalendar: false, profiles: {},
   goals: [{ id: id(), name: 'Make £1 million', target: 1000000, saved: 0 }],
   notes: AREAS.map(a => ({ id: id(), title: a, body: '', area: a })),
 }, desk.load() || {});
@@ -32,12 +33,16 @@ for (const t of [...S.tasks, ...S.goals, ...S.jobs, ...S.notes]) if (t.area === 
 for (const t of S.tasks) t.area ||= 'Personal';
 for (const n of S.notes) if (n.area == null) n.area = { Business: 'Business', Study: 'University', Personal: 'Personal' }[n.title] || '';
 if (S.area === 'Study') S.area = 'University';
-if (S.area !== 'Home' && !AREAS.includes(S.area)) S.area = 'Home';
+// Profiles and pages the person has turned off are hidden, never deleted.
+const on = x => !S.off.includes(x);
+const areas = () => AREAS.filter(on);
+const spare = () => areas().at(-1); // where something goes when no profile was chosen
+if (S.area !== 'Home' && !areas().includes(S.area)) S.area = 'Home';
 const isHome = () => S.area === 'Home';
-const tabs = () => [isHome() ? 'Overview' : 'Email', 'Calendar', 'Goals', 'Steps', 'AI to do', 'CVs', 'Notes'];
+const tabs = () => [isHome() ? 'Overview' : 'Email', ...PAGES.filter(p => on(p) && (p !== 'CVs' || isHome()))];
 const coverOf = a => a in S.profiles ? S.profiles[a].cover : S.cover;
 const mark = a => h('i', { className: 'mark', 'data-cover': coverOf(a) });
-const inArea = x => isHome() || !x.area || x.area === S.area; // goals, notes and jobs without a profile show everywhere
+const inArea = x => !x.area || (isHome() ? on(x.area) : x.area === S.area); // goals, notes and jobs without a profile show everywhere
 const here = () => isHome() ? '' : S.area;
 let editing = null, editGoal = null, week = monday(new Date()), note = S.notes[0]?.id, today = key(new Date());
 let timer;
@@ -45,11 +50,11 @@ function save() { clearTimeout(timer); timer = setTimeout(() => { timer = null; 
 addEventListener('beforeunload', () => { if (timer) desk.saveNow(S); });
 
 /* ---------- tasks ---------- */
-const shown = t => isHome() || t.area === S.area;
+const shown = t => isHome() ? on(t.area) : t.area === S.area;
 const current = t => !t.done || t.done === today; // ticked tasks stay until the end of the day
 function addTask(text, extra) {
   text = text.trim(); if (!text) return;
-  S.tasks.push({ id: id(), text, list: 'todo', area: here() || 'Personal', goal: '', due: '', done: '', ...extra });
+  S.tasks.push({ id: id(), text, list: 'todo', area: here() || spare(), goal: '', due: '', done: '', ...extra });
   save(); render();
 }
 function dueLabel(t) {
@@ -79,15 +84,16 @@ function taskEditor(t) {
   return h('li', { className: 'edit' },
     h('input', { value: t.text, maxLength: 200, 'aria-label': 'Task', oninput: e => { t.text = e.target.value.trim() || t.text; save(); }, onkeydown: enter }),
     h('label', {}, 'List', select(t.list, [['must', 'Needs to be done'], ['todo', 'To do']], v => { t.list = v; save(); })),
-    h('label', {}, 'For', select(t.area, AREAS.map(a => [a, a]), v => { t.area = v; save(); })),
+    h('label', {}, 'For', select(t.area, areas().map(a => [a, a]), v => { t.area = v; save(); })),
     h('label', {}, 'Day', h('input', { type: 'date', value: t.due, onchange: e => { t.due = e.target.value; save(); } })),
     h('label', {}, 'Goal', select(t.goal, [['', 'None'], ...S.goals.map(g => [g.id, g.name])], v => { t.goal = v; save(); })),
     h('div', { className: 'row' }, h('button', { className: 'btn', onclick: close }, 'Done'),
       h('button', { className: 'plain', onclick: () => { S.tasks = S.tasks.filter(x => x !== t); close(); } }, 'Delete task')));
 }
 function renderLists() {
-  $('#areas').replaceChildren(...['Home', ...AREAS].map(a => h('button', { 'aria-pressed': String(S.area === a), onclick: () => goArea(a) }, a !== 'Home' && mark(a), a)));
+  $('#areas').replaceChildren(...['Home', ...areas()].map(a => h('button', { 'aria-pressed': String(S.area === a), onclick: () => goArea(a) }, a !== 'Home' && mark(a), a)));
   $('#home').hidden = !isHome(); $('.lists').hidden = isHome();
+  $('#greet').textContent = isHome() && S.name ? greeting() : "Today's focus";
   if (isHome()) return renderHome();
   for (const list of ['must', 'todo']) {
     const ts = S.tasks.filter(t => t.list === list && current(t) && shown(t))
@@ -111,14 +117,15 @@ function eventRow(e) {
 const urgent = t => !t.done && (t.list === 'must' || (t.due && t.due <= today));
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9');
 function renderHome() {
+  const q = $('#quick select'), was = q.value; q.replaceChildren(...areas().map(a => h('option', { value: a }, a))); if (areas().includes(was)) q.value = was;
   const ev = eventsOn(today);
-  $('#agenda').replaceChildren(...(ev.length ? ev.map(eventRow) : [h('li', { className: 'empty' }, cal.links.length ? 'Nothing in your calendars today.' : ['Link your calendars to see your day here. ', h('button', { className: 'plain', onclick: () => openSettings('Business') }, 'Link a calendar')])]));
-  const ts = S.tasks.filter(urgent).sort(byDue), ticked = S.tasks.filter(t => t.done === today && t.list === 'must');
+  $('#agenda').replaceChildren(...(ev.length ? ev.map(eventRow) : [h('li', { className: 'empty' }, cal.links.length ? 'Nothing in your calendars today.' : ['Link your calendars to see your day here. ', h('button', { className: 'plain', onclick: () => openSettings(areas()[0]) }, 'Link a calendar')])]));
+  const ts = S.tasks.filter(t => shown(t) && urgent(t)).sort(byDue), ticked = S.tasks.filter(t => shown(t) && t.done === today && t.list === 'must');
   $('#important').replaceChildren(...(ts.length + ticked.length ? [...ts.slice(0, 6), ...ticked.slice(0, 2)].map(t => taskRow(t, 'home')) : [h('li', { className: 'empty' }, 'Nothing urgent in any part of your life.')]),
     ...(ts.length > 6 ? [h('li', { className: 'empty' }, `And ${ts.length - 6} more in your profiles.`)] : []));
 }
 function overview() {
-  return AREAS.map(a => {
+  return areas().map(a => {
     const next = cal.events.find(e => e.area === a && (e.allDay ? e.to >= today : e.end > Date.now()));
     const open = S.tasks.filter(t => t.area === a && !t.done), late = open.filter(t => t.due && t.due < today).length;
     const box = boxOf(a), top = box ? box.messages.filter(m => m.flagged || !m.bulk).slice(0, 2) : [];
@@ -148,7 +155,7 @@ function emailView() {
       : h('ul', {}, list.length ? list.map(mailRow) : h('li', { className: 'empty' }, box ? 'Nothing unread or flagged.' : 'Checking your email.'))];
 }
 async function refreshMail() {
-  inbox = await desk.mailInbox(AREAS.map(a => S.profiles[a].mail?.name).filter(Boolean));
+  inbox = await desk.mailInbox(areas().map(a => S.profiles[a].mail?.name).filter(Boolean));
   if (S.tab === 'Overview' || S.tab === 'Email') renderView();
 }
 
@@ -163,7 +170,7 @@ function goalRow(g) {
       h('input', { value: g.name, maxLength: 120, 'aria-label': 'Goal', oninput: e => { g.name = e.target.value.trim() || g.name; save(); }, onkeydown: e => e.key === 'Enter' && close() }),
       h('label', {}, '£ now', h('input', { type: 'number', min: 0, value: g.saved || '', placeholder: '0', oninput: num('saved') })),
       h('label', {}, '£ goal', h('input', { type: 'number', min: 0, value: g.target || '', placeholder: 'Leave empty if not about money', oninput: num('target') })),
-      h('label', {}, 'For', select(g.area || '', [['', 'All of my life'], ...AREAS.map(a => [a, a])], v => { g.area = v; save(); })),
+      h('label', {}, 'For', select(g.area || '', [['', 'All of my life'], ...areas().map(a => [a, a])], v => { g.area = v; save(); })),
       h('div', { className: 'row' }, h('button', { className: 'btn', onclick: close }, 'Done'),
         h('button', { className: 'plain', onclick: () => { S.goals = S.goals.filter(x => x !== g); linked.forEach(t => t.goal = ''); close(); } }, 'Delete goal')));
   }
@@ -174,8 +181,8 @@ function goalRow(g) {
     h('div', { className: 'row' }, h('button', { className: 'name', title: 'Click to edit', onclick: () => { editGoal = g.id; render(); $('#view .edit input').focus(); } }, g.name),
       h('span', { className: 'num' }, g.target ? `${gbp(g.saved)} of ${gbp(g.target)}` : linked.length ? `${done} of ${linked.length} done` : '')),
     svg, h('p', {}, next ? 'Next step: ' + next.text : linked.length ? 'Every step ticked off. Add the next one.' : 'No steps yet. Add one below.'),
-    h('button', { className: 'plain', onclick: () => openSteps(g) }, 'See my steps'),
-    addForm('Add a step towards this', v => addTask(v, { goal: g.id, area: g.area || here() || 'Personal' })));
+    on('Steps') && h('button', { className: 'plain', onclick: () => openSteps(g) }, 'See my steps'),
+    addForm('Add a step towards this', v => addTask(v, { goal: g.id, area: g.area || here() || spare() })));
 }
 function addForm(placeholder, fn) {
   const i = h('input', { placeholder, 'aria-label': placeholder, maxLength: 200 });
@@ -300,9 +307,9 @@ function stepsView() {
     h('div', { className: 'row goalhead' }, h('h1', {}, g.name), h('p', {}, g.target ? [h('b', {}, gbp(g.saved)), ` of ${gbp(g.target)}`] : [h('b', {}, String(done)), ` of ${tasks.length} steps`], ` (${pct > 0 && pct < 10 ? pct.toFixed(1) : Math.floor(pct)}%)`)),
     climb.length ? stairs(climb) : h('p', { className: 'empty' }, 'Add your first step below and the staircase will start to build.'),
     h('div', { className: 'under' }, savingsBox(g), takesBox(g),
-      h('section', {}, h('h1', {}, 'My steps'), addForm('Add a step', v => addTask(v, { goal: g.id, area: g.area || here() || 'Personal' })),
+      h('section', {}, h('h1', {}, 'My steps'), addForm('Add a step', v => addTask(v, { goal: g.id, area: g.area || here() || spare() })),
         h('ul', {}, tasks.length ? [...tasks].sort((a, b) => !!a.done - !!b.done || byDue(a, b)).map(t => taskRow(t, 'steps')) : h('li', { className: 'empty' }, 'What needs to happen first?')),
-        h('button', { className: 'plain', onclick: ask }, 'Ask Claude for steps'))),
+        on('AI to do') && h('button', { className: 'plain', onclick: ask }, 'Ask Claude for steps'))),
   ].filter(Boolean);
 }
 
@@ -318,7 +325,7 @@ function handBox(kind, ref, req, take, note) {
     h('li', {}, "When Claude has answered, copy the box of code it gives you."),
     h('li', {}, h('button', { className: 'btn', onclick: async () => { const r = await desk.handIn(kind, ref); if (r.error) msg.textContent = r.error; else take(r.data); } }, "Bring Claude's answer back"))), msg);
 }
-const aboutFor = job => [S.about, S.profiles[job.area]?.about].filter(Boolean).join('\n');
+const aboutFor = job => [S.name && `My name is ${S.name}. Call me by my name when you talk to me, and sign my emails with it unless I say otherwise below.`, S.about, S.profiles[job.area]?.about].filter(Boolean).join('\n');
 function finishJob(job, r) { job.status = r.status; job.result = r; if (r.status === 'done') { job.done = today; openJob ??= job.id; } save(); refreshAi(); }
 function addJob(text, extra) {
   if (!text.trim()) return;
@@ -362,7 +369,7 @@ function jobRow(j) {
         r.steps?.length > 0 && h('ol', {}, r.steps.map(x => h('li', {}, x))),
         r.steps?.length > 0 && S.goals.some(g => g.id === j.goal) && (j.added ? h('small', {}, 'Added to your goal.') : h('button', { className: 'btn', onclick: () => {
           const g = S.goals.find(x => x.id === j.goal);
-          for (const text of r.steps) S.tasks.push({ id: id(), text: text.slice(0, 200), list: 'todo', area: g.area || here() || 'Personal', goal: g.id, due: '', done: '' });
+          for (const text of r.steps) S.tasks.push({ id: id(), text: text.slice(0, 200), list: 'todo', area: g.area || here() || spare(), goal: g.id, due: '', done: '' });
           j.added = true; openSteps(g);
         } }, `Add these ${r.steps.length} steps to my goal`)),
         r.links?.length > 0 && h('ul', {}, r.links.map(l => h('li', {}, h('button', { className: 'plain link', title: l.url, onclick: () => desk.openLink(l.url) }, l.title), h('small', {}, ' ' + new URL(l.url).hostname.replace(/^www\./, ''))))),
@@ -393,7 +400,7 @@ function renderDate() {
   const due = new Set(S.tasks.filter(t => !t.done && shown(t)).map(t => t.due));
   $('#cal').replaceChildren(...[...'MTWTFSS'].map(x => h('span', {}, x)), ...Array.from({ length: (first.getDay() + 6) % 7 }, () => h('span')),
     ...Array.from({ length: days }, (_, i) => { const x = addDays(first, i), k = key(x);
-      return h('button', { className: (k === today ? 'now ' : '') + (due.has(k) || eventsOn(k).length ? 'has' : ''), 'aria-label': fmt(x, { day: 'numeric', month: 'long' }), onclick: () => { week = monday(x); monthShift = 0; S.tab = 'Calendar'; S.calView = 'Week'; save(); render(); } }, i + 1); }));
+      return h('button', { className: (k === today ? 'now ' : '') + (due.has(k) || eventsOn(k).length ? 'has' : ''), 'aria-label': fmt(x, { day: 'numeric', month: 'long' }), onclick: () => { if (!on('Calendar')) return; week = monday(x); monthShift = 0; S.tab = 'Calendar'; S.calView = 'Week'; save(); render(); } }, i + 1); }));
   $('#focus').value = S.focus[today] || '';
 }
 function tickClock() {
@@ -401,7 +408,7 @@ function tickClock() {
   $('#clock').textContent = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   if (key(d) !== today) { today = key(d); week = monday(d); render(); }
 }
-function render() { document.documentElement.dataset.cover = coverOf(S.area); renderDate(); renderLists(); renderView(); }
+function render() { document.documentElement.dataset.cover = coverOf(S.area); renderCrest(); renderDate(); renderLists(); renderView(); }
 
 /* ---------- dialogs ---------- */
 const dlg = $('#dlg');
@@ -464,15 +471,18 @@ async function openDuplicates(message) {
     h('div', { className: 'row' }, groups.length > 0 && go, h('button', { className: 'plain', onclick: () => openTidy() }, 'Back to tidying'), closeBtn()));
 }
 const covers = (now, set) => h('div', { className: 'covers' }, Object.entries(COVERS).map(([k, n]) => h('button', { 'data-cover': k, 'aria-pressed': String(now === k), onclick: () => { set(k); save(); render(); } }, n)));
-const settingsTabs = page => h('div', { className: 'chips' }, ['General', ...AREAS].map(p => h('button', { 'aria-pressed': String(p === page), onclick: () => openSettings(p) }, p)));
+const settingsTabs = page => h('div', { className: 'chips' }, ['General', ...areas()].map(p => h('button', { 'aria-pressed': String(p === page), onclick: () => openSettings(p) }, p)));
 async function openSettings(page = 'General') {
   if (page !== 'General') return profileSettings(page);
   const on = await desk.getLogin();
-  dialog('Settings', settingsTabs(page), h('p', {}, 'Home cover'), covers(S.cover, k => { S.cover = k; openSettings(); }),
+  dialog('Settings', settingsTabs(page), h('label', {}, 'My name', h('input', { className: 'line', value: S.name, maxLength: 40, oninput: e => { S.name = e.target.value.trim(); save(); renderCrest(); renderLists(); } })),
+    h('p', {}, 'Profiles'), choices(AREAS), h('p', {}, 'Pages'), choices(PAGES), h('p', { className: 'soft' }, 'Anything you turn off is kept and comes back when you turn it on.'),
+    h('p', {}, 'Home cover'), covers(S.cover, k => { S.cover = k; openSettings(); }),
     h('label', { className: 'files' }, h('input', { type: 'checkbox', checked: on, onchange: async e => { e.target.checked = await desk.setLogin(e.target.checked); } }), ' Open when my laptop starts'),
     h('p', {}, `Press ${desk.mac ? 'Command + Option + P' : 'Ctrl + Alt + P'} to bring the planner in front of your other windows.`),
     updateSettings(),
     ...claudeSettings(),
+    ...feedbackSettings(),
     h('div', { className: 'row' }, closeBtn()));
 }
 function profileSettings(a, note = '') {
@@ -530,15 +540,15 @@ document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click'
 $('#focus').addEventListener('input', e => { S.focus[today] = e.target.value; save(); });
 $('#focus').addEventListener('keydown', e => e.key === 'Enter' && e.target.blur());
 $('#tidyBtn').addEventListener('click', () => openTidy());
+$('#crest').addEventListener('click', () => openSettings());
 $('#setBtn').addEventListener('click', () => openSettings(isHome() ? 'General' : S.area));
-$('#quick select').append(...AREAS.map(a => h('option', { value: a }, a)));
 $('#quick').addEventListener('submit', e => { e.preventDefault(); const i = $('#quick input'); addTask(i.value, { list: 'must', area: $('#quick select').value }); i.value = ''; });
 desk.onCalendar(c => { cal = c; renderDate(); if (!editing) { renderLists(); if (['Overview', 'Calendar'].includes(S.tab)) renderView(); } });
 desk.onInsets(i => { for (const s of ['left', 'right', 'bottom']) { const p = 'padding' + s[0].toUpperCase() + s.slice(1); document.body.style[p] = ''; if (i[s]) document.body.style[p] = parseFloat(getComputedStyle(document.body)[p]) + i[s] + 'px'; } });
 for (const j of S.jobs) if (j.status === 'working') j.status = 'waiting'; // closed part-way through
-cvStart();
+cvStart(); welcome();
 render(); desk.getCalendar().then(c => { cal = c; render(); }); refreshMail(); setInterval(refreshMail, 5 * 60e3);
-setInterval(() => { if (isHome() && !editing) { renderHome(); if (S.tab === 'Overview') renderView(); } }, 60e3);
+setInterval(() => { if (isHome() && !editing) { renderHome(); if (S.name) $('#greet').textContent = greeting(); if (S.tab === 'Overview') renderView(); } }, 60e3);
 desk.hasKey().then(k => { hasKey = k; if (['AI to do', 'CVs'].includes(S.tab)) renderView(); pump(); });
 tickClock(); setInterval(tickClock, 5000); save();
 desk.ready();

@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('desk', {
   runJob: (job, about, cal) => r.invoke('ai-run', job, about, cal),
   handOut: (kind, ref, req) => r.invoke('hand-out', kind, ref, req),
   handIn: (kind, ref) => r.invoke('hand-in', kind, ref),
+  version: () => r.invoke('version'),
   openLink: u => r.invoke('open-link', u),
   openEmail: (e, from) => r.invoke('open-email', e, from),
   copy: t => r.invoke('copy', t),

@@ -5,7 +5,8 @@
 <link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="app.css"></head>
 <body>
 <aside>
-  <div>
+  <div class="date">
+    <button id="crest" title="Settings"></button>
     <p id="weekday"></p><p id="daynum"></p><p id="month"></p>
     <p id="clock"></p>
   </div>
@@ -20,7 +21,7 @@
 </aside>
 <main>
   <section class="page left">
-    <label class="focus"><span>Today's focus</span><input id="focus" maxlength="90" placeholder="The one thing that matters most today"></label>
+    <label class="focus"><span id="greet"></span><input id="focus" maxlength="90" placeholder="The one thing that matters most today"></label>
     <div id="home">
       <h1>Today</h1><ul id="agenda"></ul>
       <h1>Needs doing</h1>
@@ -37,7 +38,10 @@
   <div id="areas" role="group" aria-label="Profile"></div>
   <div id="tabs" role="tablist"></div>
 </main>
+<div id="welcome" hidden></div>
 <dialog id="dlg"></dialog>
 <script src="cv.js"></script>
+<script src="welcome.js"></script>
+<script src="feedback.js"></script>
 <script src="app.js"></script>
 </body></html>
